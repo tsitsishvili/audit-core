@@ -27,12 +27,27 @@
         "guzzlehttp/promises": "^2.0 || ^3.0",
         "psr/http-message": "^1.1 || ^2.0"
     },
+    "require-dev": {
+        "larastan/larastan": "^3.10",
+        "laravel/pint": "^1.29",
+        "orchestra/testbench": "^10.0 || ^11.0",
+        "phpunit/phpunit": "^10.0 || ^11.0 || ^12.0",
+        "laravel/mcp": "^1.3"
+    },
+    "conflict": {
+        "tsitsishvili/audit-elasticsearch": "*"
+    },
     "suggest": {
         "laravel/mcp": "Required to expose a read-only MCP server so AI assistants can query audit logs."
     },
     "autoload": {
         "psr-4": {
             "Tsitsishvili\\ElasticAudit\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tsitsishvili\\ElasticAudit\\Tests\\": "tests/"
         }
     },
     "extra": {
@@ -46,6 +61,17 @@
             }
         }
     },
+    "scripts": {
+        "analyse": "phpstan analyse --memory-limit=1G --no-progress --debug",
+        "format": "pint",
+        "format:test": "pint --test",
+        "test": "phpunit"
+    },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "config": {
+        "allow-plugins": {
+            "php-http/discovery": true
+        }
+    }
 }

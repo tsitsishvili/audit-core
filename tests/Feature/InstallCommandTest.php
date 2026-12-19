@@ -12,6 +12,8 @@ use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Artisan;
 use ReflectionProperty;
 use Tsitsishvili\ElasticAudit\Console\InstallCommand;
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryMetricsStore;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\StandInInstaller;
 
@@ -98,10 +100,35 @@ class InstallCommandTest extends TestCase
         $this->assertSame("APP_NAME=shop\n", file_get_contents($this->directory.'/.env'));
     }
 
+    public function test_metrics_flags_fail_without_a_metrics_store(): void
+    {
+        $this->useStandIns();
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])
+            ->expectsOutput('Performance and PHP profiles need a metrics store. Install one with composer require tsitsishvili/elastic-audit, or leave out --metrics and --profiles.')
+            ->assertExitCode(1);
+    }
+
+    public function test_metrics_are_offered_when_any_metrics_store_is_registered(): void
+    {
+        config(['elastic_audit_metrics.driver' => 'memory']);
+        $this->app->make(AuditStores::class)->extend(AuditStores::METRICS, 'memory', static fn (): InMemoryMetricsStore => new InMemoryMetricsStore);
+
+        // No Elasticsearch installer is registered, yet metrics and profiles are offered.
+        $this->artisan('elastic-audit:install', ['--no-interaction' => true])
+            ->expectsOutput('Pick features with --all or --activity/--http/--metrics/--profiles/--mcp.')
+            ->assertExitCode(1);
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])
+            ->doesntExpectOutputToContain('need a metrics store')
+            ->assertSuccessful();
+    }
+
     public function test_elasticsearch_sets_up_only_its_features(): void
     {
         $this->skipWithoutEnvWriter();
         [$elasticsearch, $database] = $this->useStandIns();
+        $this->useInMemoryMetricsStore();
 
         $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'database', '--metrics' => true, '--no-interaction' => true])
             ->expectsOutputToContain('Set up Database: http')
@@ -118,6 +145,7 @@ class InstallCommandTest extends TestCase
     {
         $this->skipWithoutEnvWriter();
         [$elasticsearch, $database] = $this->useStandIns(wantsHealth: true);
+        $this->useInMemoryMetricsStore();
 
         $runs = 0;
         Artisan::registerCommand(new class($runs) extends Command

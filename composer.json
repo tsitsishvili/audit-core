@@ -39,7 +39,9 @@
         "tsitsishvili/elastic-audit": "<7.0"
     },
     "suggest": {
-        "laravel/mcp": "Required to expose a read-only MCP server so AI assistants can query audit logs."
+        "laravel/mcp": "Required to expose a read-only MCP server so AI assistants can query audit logs.",
+        "ext-excimer": "Recommended low-overhead sampling profiler for continuous production profiles.",
+        "ext-xhprof": "Optional instrumentation profiler for detailed, opt-in PHP call profiles."
     },
     "autoload": {
         "psr-4": {

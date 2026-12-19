@@ -10,35 +10,52 @@ use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Events\Dispatcher;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Queue;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Mcp\Facades\Mcp;
+use Psr\Http\Message\RequestInterface;
 use Throwable;
 use Tsitsishvili\ElasticAudit\Console\ElasticAuditHealthCommand;
 use Tsitsishvili\ElasticAudit\Console\InstallCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneActivityLogCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneHttpLogCommand;
+use Tsitsishvili\ElasticAudit\Contracts\ActiveTraceProvider;
+use Tsitsishvili\ElasticAudit\Contracts\FunctionProfiler;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ProfileStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAssets;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\MetricData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactionRules;
 use Tsitsishvili\ElasticAudit\Http\Controllers\DashboardAssetController;
 use Tsitsishvili\ElasticAudit\Http\HttpLogClientFactory;
+use Tsitsishvili\ElasticAudit\Http\Middleware\ApplicationMetricsMiddleware;
 use Tsitsishvili\ElasticAudit\Http\Middleware\AuthorizeDashboard;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditServer;
 use Tsitsishvili\ElasticAudit\Services\ActivityLogger;
+use Tsitsishvili\ElasticAudit\Services\ApplicationMetricsSubscriber;
+use Tsitsishvili\ElasticAudit\Services\AutomaticFunctionProfiler;
+use Tsitsishvili\ElasticAudit\Services\EndpointNormalizer;
+use Tsitsishvili\ElasticAudit\Services\ExcimerFunctionProfiler;
 use Tsitsishvili\ElasticAudit\Services\HttpLogger;
+use Tsitsishvili\ElasticAudit\Services\MetricsRecorder;
+use Tsitsishvili\ElasticAudit\Services\OutgoingTracePropagation;
 use Tsitsishvili\ElasticAudit\Services\Redactors\HttpPayloadRedactorResolver;
 use Tsitsishvili\ElasticAudit\Services\Redactors\PaymentRedactor;
 use Tsitsishvili\ElasticAudit\Services\Redactors\SensitiveDataRedactor;
+use Tsitsishvili\ElasticAudit\Services\SqlStatementNormalizer;
+use Tsitsishvili\ElasticAudit\Services\XhprofFunctionProfiler;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Support\AuditFailureReporter;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
@@ -51,6 +68,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/../config/http_logs.php', 'http_logs');
         $this->mergeConfigFrom(__DIR__.'/../config/activity_logs.php', 'activity_logs');
         $this->mergeConfigFrom(__DIR__.'/../config/elastic_audit_mcp.php', 'elastic_audit_mcp');
+        $this->mergeConfigFrom(__DIR__.'/../config/elastic_audit_metrics.php', 'elastic_audit_metrics');
 
         $this->app->singleton(
             AuditSourceResolver::class,
@@ -100,6 +118,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
         ));
 
         $this->registerStorageDrivers();
+        $this->registerMetrics();
     }
 
     public function boot(): void
@@ -118,6 +137,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
         $this->registerDashboardRoutes();
         $this->registerActivityDashboardRoutes();
         $this->registerMcpRoutes();
+        $this->registerApplicationMetrics();
 
         if ($this->app->runningInConsole()) {
             $featurePublishes = [
@@ -126,7 +146,8 @@ class ElasticAuditServiceProvider extends ServiceProvider
                     __DIR__.'/../config/http_logs.php'     => config_path('http_logs.php'),
                     __DIR__.'/../stubs/Enums/ElasticAudit' => app_path('Enums/ElasticAudit'),
                 ],
-                'elastic-audit-mcp' => [__DIR__.'/../config/elastic_audit_mcp.php' => config_path('elastic_audit_mcp.php')],
+                'elastic-audit-mcp'     => [__DIR__.'/../config/elastic_audit_mcp.php' => config_path('elastic_audit_mcp.php')],
+                'elastic-audit-metrics' => [__DIR__.'/../config/elastic_audit_metrics.php' => config_path('elastic_audit_metrics.php')],
             ];
 
             foreach ($featurePublishes as $tag => $paths) {
@@ -170,6 +191,117 @@ class ElasticAuditServiceProvider extends ServiceProvider
         $this->app->bind(ActivityLogStore::class, fn (Application $app): ActivityLogStore => $app->make(AuditStores::class)->activity());
         $this->app->bind(MetricsStore::class, fn (Application $app): MetricsStore => $app->make(AuditStores::class)->metrics());
         $this->app->bind(ProfileStore::class, fn (Application $app): ProfileStore => $app->make(AuditStores::class)->profiles());
+    }
+
+    private function registerMetrics(): void
+    {
+        $this->app->singleton(FunctionProfiler::class, function (Application $app): FunctionProfiler {
+            $config = (array) $app['config']->get('elastic_audit_metrics.profiles', []);
+
+            return new AutomaticFunctionProfiler(
+                excimer: new ExcimerFunctionProfiler(
+                    periodMs: (float) ($config['period_ms'] ?? 10.1),
+                    maxDepth: (int) ($config['max_depth'] ?? 128),
+                    maxSamples: (int) ($config['max_samples'] ?? 10000),
+                    maxPayloadBytes: (int) ($config['max_payload_bytes'] ?? 2097152),
+                    includePaths: (bool) ($config['include_paths'] ?? false),
+                ),
+                xhprof: new XhprofFunctionProfiler(
+                    captureCpu: (bool) ($config['cpu'] ?? true),
+                    captureMemory: (bool) ($config['memory'] ?? true),
+                    maxEdges: (int) ($config['max_samples'] ?? 10000),
+                    maxPayloadBytes: (int) ($config['max_payload_bytes'] ?? 2097152),
+                    includePaths: (bool) ($config['include_paths'] ?? false),
+                ),
+                preferredDriver: (string) ($config['driver'] ?? 'auto'),
+            );
+        });
+        $this->app->singleton(SqlStatementNormalizer::class);
+        $this->app->singleton(EndpointNormalizer::class);
+        $this->app->singleton(MetricsRecorder::class, fn (Application $app): MetricsRecorder => new MetricsRecorder(
+            profiler: $app->make(FunctionProfiler::class),
+            sourceResolver: $app->make(AuditSourceResolver::class),
+        ));
+        $this->app->singleton(OutgoingTracePropagation::class);
+        $this->app->alias(MetricsRecorder::class, ActiveTraceProvider::class);
+
+        $this->app->singleton(ApplicationMetricsSubscriber::class);
+    }
+
+    private function registerApplicationMetrics(): void
+    {
+        if (! (bool) $this->app['config']->get('elastic_audit_metrics.enabled', false)) {
+            return;
+        }
+
+        $events = $this->app->make(Dispatcher::class);
+
+        $this->app->make(ApplicationMetricsSubscriber::class)->register($events);
+
+        // Octane skips the rest of a request's terminate phase when one step throws, so this
+        // package's terminate() may never run. Named as a string: Octane is not a dependency.
+        // Spans recorded outside a transaction are held and sent as one job at termination.
+        $recorder = $this->app->make(MetricsRecorder::class);
+        $recorder->bufferRootless();
+        $this->app->terminating(static fn () => $recorder->flushRootless());
+
+        $events->listen(
+            'Laravel\\Octane\\Events\\RequestReceived',
+            fn () => $this->app->make(MetricsRecorder::class)->reset(),
+        );
+
+        Http::globalRequestMiddleware(
+            fn (RequestInterface $request): RequestInterface => $this->app
+                ->make(OutgoingTracePropagation::class)
+                ->inject($request),
+        );
+
+        $this->registerQueueTraceHook();
+
+        $kernel = $this->app->make(HttpKernel::class);
+
+        $kernel->prependMiddleware(ApplicationMetricsMiddleware::class);
+    }
+
+    /**
+     * Registered for every application that boots, not once per process: Laravel's test
+     * teardown clears these hooks, so a once-only guard left a host application's suite
+     * without queue trace propagation after its first test. The hooks are static, so an
+     * earlier application's copy may still be there; the payload check keeps it to one answer.
+     */
+    private function registerQueueTraceHook(): void
+    {
+        Queue::createPayloadUsing(function (?string $connection = null, ?string $queue = null, array $payload = []): array {
+            if (isset($payload['elastic_audit_trace'])
+                || ! (bool) config('elastic_audit_metrics.enabled', false)
+                || ! (bool) config('elastic_audit_metrics.trace.propagate_queue', true)) {
+                return [];
+            }
+
+            $recorder = app(MetricsRecorder::class);
+            $context  = $recorder->propagationContext();
+
+            if ($context === null) {
+                return [];
+            }
+
+            // The job's parent is the publish span, which gets this id. Where no publish span
+            // is recorded (the sync driver fires no queueing events, or the category is off)
+            // the job hangs off the dispatching span instead of an id nothing was stored under.
+            $published = $recorder->categoryEnabled('queue_publish')
+                && config("queue.connections.{$connection}.driver") !== 'sync';
+            $spanId      = $published ? MetricData::randomId(8) : ($context->spanId ?? MetricData::randomId(8));
+            $traceParent = $context->toTraceParent($spanId, $context->sampled);
+
+            if ($traceParent === null) {
+                return [];
+            }
+
+            return ['elastic_audit_trace' => array_filter([
+                'traceparent' => $traceParent,
+                'tracestate'  => $context->traceState,
+            ], static fn (mixed $value): bool => $value !== null)];
+        });
     }
 
     /**

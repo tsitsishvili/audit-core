@@ -15,6 +15,7 @@ use Tsitsishvili\ElasticAudit\Facades\HttpLog;
 use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestJob;
 use Tsitsishvili\ElasticAudit\Services\Elasticsearch\LogElasticsearchClientInterface;
+use Tsitsishvili\ElasticAudit\Services\MetricsRecorder;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
@@ -69,10 +70,18 @@ class CoreProviderTest extends TestCase
         Bus::assertDispatched(LogHttpRequestJob::class);
         Bus::assertDispatched(LogActivityJob::class);
         $this->assertFalse($this->app->bound(LogElasticsearchClientInterface::class));
-        $this->assertFalse($this->app->bound(ActiveTraceProvider::class));
         $this->assertFalse($this->app->make(AuditStores::class)->has(AuditStores::HTTP, 'elasticsearch'));
 
         $this->get(route('http-logs.overview', [], false))->assertOk();
+    }
+
+    public function test_core_alone_merges_the_metrics_config_and_binds_the_recorder(): void
+    {
+        $this->assertSame('elasticsearch', config('elastic_audit_metrics.driver'));
+        $this->assertFalse(config('elastic_audit_metrics.enabled'));
+        $this->assertSame('auto', config('elastic_audit_metrics.profiles.driver'));
+        $this->assertTrue($this->app->bound(MetricsRecorder::class));
+        $this->assertSame($this->app->make(MetricsRecorder::class), $this->app->make(ActiveTraceProvider::class));
     }
 
     public function test_dashboards_do_not_link_to_metrics_pages_without_their_routes(): void

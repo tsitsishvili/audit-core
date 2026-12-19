@@ -55,3 +55,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The MCP route no longer fails with `Auth guard [api] is not defined.` in applications without an `api` guard. It
   authenticates through the guard named by the MCP configuration, and rejects a request with an error that says so when
   none is defined.
+
+### Security
+
+- Captured query statements no longer show a literal's contents on a MySQL connection with `NO_BACKSLASH_ESCAPES` in its
+  `sql_mode` or a PostgreSQL server with `standard_conforming_strings` off. Capture reads a MySQL connection's `modes`
+  (or `strict`, for which Laravel sets its own modes) to tell whether a backslash escapes. When that stays unknown
+  (neither is configured, or a combination mode such as `ORACLE` is, and always on PostgreSQL) and a backslash before a
+  quote makes the two readings differ, or when a quote or block comment never closes under the reading used, the
+  statement keeps only its leading keyword, and its fingerprint is taken from that keyword. A backslash no longer
+  escapes the closing backtick of an identifier.

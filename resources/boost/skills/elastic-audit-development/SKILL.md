@@ -32,9 +32,8 @@ surrounding request behavior or exposing sensitive data.
    already holds logs unless asked: records are not moved between stores.
 6. When applications share aliases, confirm each one has a stable, unique `APP_NAME`. Source identity and execution
    origin are indexed and snapshotted before queue dispatch.
-7. Read `vendor/tsitsishvili/elastic-audit/AUDIT_LOGS.md` or `ACTIVITY_LOGS.md` when the task needs details beyond this
-   workflow. The split packages do not ship these guides; read them at
-   https://github.com/tsitsishvili/elastic-audit instead. Do not edit files under `vendor/`.
+7. Read `vendor/tsitsishvili/audit-core/AUDIT_LOGS.md`, `ACTIVITY_LOGS.md` or `MCP.md` when the task needs details
+   beyond this workflow. Do not edit files under `vendor/`.
 
 ## Log outgoing provider requests
 

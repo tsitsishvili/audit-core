@@ -44,5 +44,15 @@
 /vendor                export-ignore
 /vendor/**             export-ignore
 /phpunit.xml           export-ignore
+/package.json          export-ignore
+/package-lock.json     export-ignore
+/vite.config.js        export-ignore
+/postcss.config.js     export-ignore
+/resources/css         export-ignore
+/resources/css/**      export-ignore
+/resources/js          export-ignore
+/resources/js/**       export-ignore
+/CONTRIBUTING.md       export-ignore
+/CODING_STANDARDS.md   export-ignore
 Thumbs.db              export-ignore
 *.log                  export-ignore

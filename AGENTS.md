@@ -6,7 +6,7 @@ inside the Composer distribution, so it is readable without any extra tooling at
 installs it with a storage driver, `tsitsishvili/elastic-audit` (Elasticsearch) or `tsitsishvili/audit-database`.
 
 If the application uses [Laravel Boost](https://laravel.com/docs/boost), the same guidance is delivered automatically —
-see [With Laravel Boost](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md#with-laravel-boost). This
+see [With Laravel Boost](README.md#with-laravel-boost). This
 file is the equivalent for applications that do not use Boost.
 
 ## What this package does
@@ -227,11 +227,14 @@ are enabled. Configure dashboard authorization with `Dashboard::auth(...)` befor
 
 ## Deeper reference
 
-These guides live in the main repository:
+These guides live in this repository:
 
 - [Audit Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md) — configuration
   reference, database storage, redaction, sampling, dashboards, troubleshooting.
 - [Activity Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/ACTIVITY_LOGS.md) — activity config,
   manual logging, the `ActivityLoggable` trait, dashboard.
-- [README](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md) — storage drivers, quick start and
-  requirements.
+- [MCP Guide](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md) — the read-only MCP server.
+- [README](https://github.com/tsitsishvili/audit-core/blob/main/README.md) — configuration, the installer and AI agent
+  resources.
+- [elastic-audit README](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md) — the Elasticsearch driver:
+  connection, commands, health checks and performance monitoring.

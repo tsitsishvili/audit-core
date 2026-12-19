@@ -100,7 +100,7 @@ Both drivers require `tsitsishvili/audit-core`, so it is installed with either o
 to keep one subsystem on Elasticsearch and another on the database.
 
 Laravel auto-discovers the package service providers. `php artisan elastic-audit:install` sets up the chosen features
-and storage; see the [README](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md#quick-start).
+and storage; see the [README](README.md#installer).
 
 ## Publish Configuration
 
@@ -978,9 +978,8 @@ To override the bundled Blade templates, publish them and edit the copies in you
 php artisan vendor:publish --tag=elastic-audit-views
 ```
 
-This publishes the views to `resources/views/vendor/elastic-audit`. The tag also includes the performance dashboard's
-views when the Elasticsearch driver is installed; publishing with `--provider` instead would leave them out, because
-they come from that driver's own service provider.
+This publishes the views to `resources/views/vendor/elastic-audit`. The tag, like publishing with `--provider` for the
+core provider, includes every view, the performance dashboard's metrics views too.
 
 Published copies do not change when the package does. After an upgrade that changes the views, such as 7.0's overview
 pages, republish with `--force` and apply your changes again.

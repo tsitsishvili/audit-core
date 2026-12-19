@@ -62,12 +62,17 @@ composer test
 
 To try a change against a driver, add a gitignored `composer.local.json` in the driver's checkout with a `path`
 repository for `../audit-core`, and run `COMPOSER=composer.local.json composer update` there. Never commit a `path`
-repository.
+repository. Give it the version the drivers require, because a checkout on a topic branch reads as `dev-<branch>` and
+fails `^1.1`:
+
+```json
+"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.1.x-dev"}}}]
+```
 
 Generated files under `public/vendor/elastic-audit` are committed so Composer consumers do not need Node.js; rebuild
 them with `npm run build` and commit them whenever dashboard templates, CSS, JavaScript, or frontend dependencies
-change. The Performance dashboard in `tsitsishvili/elastic-audit` uses these same assets, so check that its views are
-still covered by the stylesheet's `@source` lines.
+change. The Performance dashboard's views live in `resources/views/metrics` and use these same assets; they are covered by
+`@source '../views'`, so check that new views stay under `resources/views`.
 
 ## Development Guidelines
 

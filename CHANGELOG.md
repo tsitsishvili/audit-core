@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A test kit under `Tsitsishvili\ElasticAudit\Testing`: a Testbench `TestCase` that registers the core provider and a
   driver's providers, in-memory HTTP and activity log stores, a log data factory, fixtures, and the
   `HttpLogStoreContractTest` and `ActivityLogStoreContractTest` suites that every driver extends.
+- The Performance dashboard's views now ship with core (`resources/views/metrics`), and the core service provider
+  publishes every view under the `elastic-audit-views` tag.
 - CI, contribution and security documents, and the HTTP, activity and MCP guides now live in this repository.
 
 ### Changed

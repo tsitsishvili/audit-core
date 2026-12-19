@@ -14,6 +14,8 @@ use Tsitsishvili\ElasticAudit\Storage\MetricsOverview;
  */
 final class InMemoryMetricsStore implements MetricsStore
 {
+    public int $pruneResult = 0;
+
     /** @var list<MetricData> */
     public array $written = [];
 
@@ -77,6 +79,6 @@ final class InMemoryMetricsStore implements MetricsStore
 
     public function prune(): int
     {
-        return 0;
+        return $this->pruneResult;
     }
 }

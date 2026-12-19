@@ -13,6 +13,8 @@ use Tsitsishvili\ElasticAudit\Records\ProfileRecord;
  */
 final class InMemoryProfileStore implements ProfileStore
 {
+    public int $pruneResult = 0;
+
     /** @var list<ProfileData> */
     public array $written = [];
 
@@ -34,6 +36,6 @@ final class InMemoryProfileStore implements ProfileStore
 
     public function prune(): int
     {
-        return 0;
+        return $this->pruneResult;
     }
 }

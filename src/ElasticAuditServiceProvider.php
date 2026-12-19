@@ -28,6 +28,8 @@ use Tsitsishvili\ElasticAudit\Console\ElasticAuditHealthCommand;
 use Tsitsishvili\ElasticAudit\Console\InstallCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneActivityLogCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneHttpLogCommand;
+use Tsitsishvili\ElasticAudit\Console\PruneMetricsCommand;
+use Tsitsishvili\ElasticAudit\Console\PruneProfilesCommand;
 use Tsitsishvili\ElasticAudit\Contracts\ActiveTraceProvider;
 use Tsitsishvili\ElasticAudit\Contracts\FunctionProfiler;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
@@ -182,6 +184,8 @@ class ElasticAuditServiceProvider extends ServiceProvider
         $this->commands([
             PruneHttpLogCommand::class,
             PruneActivityLogCommand::class,
+            PruneMetricsCommand::class,
+            PruneProfilesCommand::class,
             ElasticAuditHealthCommand::class,
             InstallCommand::class,
         ]);

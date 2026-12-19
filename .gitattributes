@@ -44,6 +44,5 @@
 /vendor                export-ignore
 /vendor/**             export-ignore
 /phpunit.xml           export-ignore
-/AGENTS.md             export-ignore
 Thumbs.db              export-ignore
 *.log                  export-ignore

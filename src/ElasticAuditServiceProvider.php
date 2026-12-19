@@ -34,6 +34,7 @@ use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ProfileStore;
+use Tsitsishvili\ElasticAudit\Contracts\TraceSpanSource;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAssets;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\MetricData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactionRules;
@@ -50,6 +51,7 @@ use Tsitsishvili\ElasticAudit\Services\EndpointNormalizer;
 use Tsitsishvili\ElasticAudit\Services\ExcimerFunctionProfiler;
 use Tsitsishvili\ElasticAudit\Services\HttpLogger;
 use Tsitsishvili\ElasticAudit\Services\MetricsRecorder;
+use Tsitsishvili\ElasticAudit\Services\MetricsStoreTraceSpanSource;
 use Tsitsishvili\ElasticAudit\Services\OutgoingTracePropagation;
 use Tsitsishvili\ElasticAudit\Services\Redactors\HttpPayloadRedactorResolver;
 use Tsitsishvili\ElasticAudit\Services\Redactors\PaymentRedactor;
@@ -137,7 +139,9 @@ class ElasticAuditServiceProvider extends ServiceProvider
         $this->registerDashboardAssetRoute();
         $this->registerDashboardRoutes();
         $this->registerActivityDashboardRoutes();
+        $this->registerMetricsDashboardRoutes();
         $this->registerMcpRoutes();
+        $this->registerTraceSpanSource();
         $this->registerApplicationMetrics();
 
         if ($this->app->runningInConsole()) {
@@ -440,6 +444,35 @@ class ElasticAuditServiceProvider extends ServiceProvider
         ], function (): void {
             $this->loadRoutesFrom(__DIR__.'/../routes/activity_dashboard.php');
         });
+    }
+
+    private function registerMetricsDashboardRoutes(): void
+    {
+        $dashboard = $this->app['config']['elastic_audit_metrics']['dashboard'] ?? [];
+
+        // The pages read the metrics store, so without one they have nothing to show.
+        if (! (bool) ($dashboard['enabled'] ?? false) || ! Apm::available()) {
+            return;
+        }
+
+        Route::group([
+            'prefix'     => DashboardPrefix::resolve($dashboard, 'metrics'),
+            'middleware' => array_merge((array) ($dashboard['middleware'] ?? ['web']), [AuthorizeDashboard::class]),
+            'as'         => 'elastic-audit-metrics.',
+        ], function (): void {
+            $this->loadRoutesFrom(__DIR__.'/../routes/metrics_dashboard.php');
+        });
+    }
+
+    /**
+     * Bound at boot, once every provider has registered its stores, so whether APM is
+     * available is decided with the full set of drivers. Consumers check bound().
+     */
+    private function registerTraceSpanSource(): void
+    {
+        if (Apm::available()) {
+            $this->app->bind(TraceSpanSource::class, MetricsStoreTraceSpanSource::class);
+        }
     }
 
     private function registerMcpRoutes(): void

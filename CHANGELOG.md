@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Performance dashboard (overview, transactions, functions, trace and profile pages, and trace search) is served by
+  core from the configured `MetricsStore` and `ProfileStore`. Its routes exist only when APM is available, and
+  `TraceSpanSource` is bound to the metrics store at boot under the same condition.
 - The error shown when `elastic-audit:install` is run with `--metrics` or `--profiles` and no Elasticsearch driver is
   installed now names `tsitsishvili/elastic-audit`.
 

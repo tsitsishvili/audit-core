@@ -5,26 +5,20 @@
 
 @section('content')
     @php
-        $aggs = $data['aggs'] ?? [];
-        $total = (int) ($data['total'] ?? 0);
-        $failureCount = (int) data_get($aggs, 'failures.doc_count', 0);
-        $profileCount = (int) data_get($aggs, 'profiled.doc_count', 0);
-
-        // Elasticsearch keys percentiles as '95.0' or '95' depending on version.
-        $percentile = fn (string $p): float => (float) (
-            $aggs['latency']['values'][$p.'.0'] ?? $aggs['latency']['values'][$p] ?? 0
-        );
-        $p50 = $percentile('50');
-        $p95 = $percentile('95');
-        $p99 = $percentile('99');
-        $average = (float) data_get($aggs, 'duration.value', 0);
+        $total = $overview->total;
+        $failureCount = $overview->failures;
+        $profileCount = $overview->profiled;
+        $p50 = (float) $overview->p50Ms;
+        $p95 = (float) $overview->p95Ms;
+        $p99 = (float) $overview->p99Ms;
+        $average = (float) $overview->averageMs;
         $failureRate = $total > 0 ? ($failureCount / $total) * 100 : 0;
 
-        $timeBuckets = data_get($aggs, 'throughput.buckets', []);
-        $chartLabels = array_map(fn ($bucket) => $bucket['key_as_string'] ?? null, $timeBuckets);
-        $chartVolume = array_map(fn ($bucket) => (int) ($bucket['doc_count'] ?? 0), $timeBuckets);
-        $chartFailed = array_map(fn ($bucket) => (int) data_get($bucket, 'failures.doc_count', 0), $timeBuckets);
-        $chartP95 = array_map(fn ($bucket) => round((float) ($bucket['p95']['values']['95.0'] ?? 0), 2), $timeBuckets);
+        $timeBuckets = $overview->buckets;
+        $chartLabels = array_map(fn ($bucket) => $bucket->start, $timeBuckets);
+        $chartVolume = array_map(fn ($bucket) => $bucket->count, $timeBuckets);
+        $chartFailed = array_map(fn ($bucket) => $bucket->failures, $timeBuckets);
+        $chartP95 = array_map(fn ($bucket) => round((float) $bucket->p95Ms, 2), $timeBuckets);
 
         $hasChart = $total > 0 && $timeBuckets !== [];
         $perLabel = ($interval ?? '1h') === '1d' ? 'day' : 'hour';
@@ -50,10 +44,10 @@
             ['label' => 'p99', 'value' => $ms($p99), 'sub' => 'worst 1%', 'accent' => 'text-amber-600', 'link' => $txLink()],
         ];
 
-        $typeBuckets = collect(data_get($aggs, 'by_type.buckets', []));
-        $typeMax = (int) ($typeBuckets->max('doc_count') ?: 1);
-        $slowBuckets = collect(data_get($aggs, 'slowest.buckets', []));
-        $slowMax = (float) ($slowBuckets->map(fn ($b) => (float) data_get($b, 'avg_duration.value', 0))->max() ?: 1);
+        $typeBuckets = collect($overview->byType);
+        $typeMax = (int) ($typeBuckets->max('count') ?: 1);
+        $slowBuckets = collect($overview->slowest);
+        $slowMax = (float) ($slowBuckets->max('avg_ms') ?: 1);
     @endphp
 
     <div class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -124,10 +118,10 @@
                         <div class="mb-1 flex items-center justify-between text-xs">
                             <a href="{{ $txLink(['type' => $bucket['key']]) }}"
                                class="font-mono font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ $bucket['key'] }}</a>
-                            <span class="text-slate-400 dark:text-slate-500">{{ number_format($bucket['doc_count']) }}</span>
+                            <span class="text-slate-400 dark:text-slate-500">{{ number_format($bucket['count']) }}</span>
                         </div>
                         <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
-                            <div class="h-full bg-indigo-500" style="width: {{ round($bucket['doc_count'] / $typeMax * 100, 1) }}%"></div>
+                            <div class="h-full bg-indigo-500" style="width: {{ round($bucket['count'] / $typeMax * 100, 1) }}%"></div>
                         </div>
                     </div>
                 @empty
@@ -140,7 +134,7 @@
             <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Slowest transaction groups <span class="text-xs font-normal text-slate-400">avg duration</span></h2>
             <div class="mt-4 space-y-3">
                 @forelse ($slowBuckets as $bucket)
-                    @php $avgMs = (float) data_get($bucket, 'avg_duration.value', 0); @endphp
+                    @php $avgMs = (float) $bucket['avg_ms']; @endphp
                     <div>
                         <div class="mb-1 flex items-center justify-between gap-4 text-xs">
                             <span class="min-w-0 truncate font-mono font-medium text-slate-600 dark:text-slate-300" title="{{ $bucket['key'] }}">{{ $bucket['key'] }}</span>

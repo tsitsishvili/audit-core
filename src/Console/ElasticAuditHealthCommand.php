@@ -8,12 +8,14 @@ use Illuminate\Console\Command;
 use Laravel\Mcp\Server;
 use Tsitsishvili\ElasticAudit\Contracts\EntityTypeContract;
 use Tsitsishvili\ElasticAudit\Contracts\EventTypeContract;
+use Tsitsishvili\ElasticAudit\Contracts\FunctionProfiler;
 use Tsitsishvili\ElasticAudit\Contracts\HealthCheck;
 use Tsitsishvili\ElasticAudit\Contracts\ProviderContract;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Storage\UnknownStoreDriver;
 use Tsitsishvili\ElasticAudit\Support\HealthReport;
+use Tsitsishvili\ElasticAudit\Support\MetricsHealth;
 use Tsitsishvili\ElasticAudit\Support\QueuedSubsystemHealth;
 
 class ElasticAuditHealthCommand extends Command
@@ -26,7 +28,7 @@ class ElasticAuditHealthCommand extends Command
 
     protected $description = 'Check source identity, retention, enums, queue configuration, and each storage driver in use (connection, schema, lifecycle).';
 
-    public function handle(AuditStores $stores): int
+    public function handle(AuditStores $stores, FunctionProfiler $profiler): int
     {
         $jsonOutput = (bool) $this->option('json');
         $report     = new HealthReport($jsonOutput ? null : function (string $status, string $message): void {
@@ -45,6 +47,7 @@ class ElasticAuditHealthCommand extends Command
 
         $this->checkHttpEnums($report, $httpEnabled);
         $this->checkHttpCaptureOptions($report, $httpEnabled);
+        MetricsHealth::check($report, $profiler, $stores);
         $this->checkMcp($report);
 
         $all = (bool) $this->option('all');

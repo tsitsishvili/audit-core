@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   publishes every view under the `elastic-audit-views` tag.
 - CI, contribution and security documents, and the HTTP, activity and MCP guides now live in this repository.
 
+- `elastic-audit:health` checks performance monitoring in core: the capture, trace and profile settings, the profiler
+  extension, and an error when metrics are enabled but the configured driver has no metrics store.
+
 - `MetricsStore` and `ProfileStore`, the storage contracts for application performance metrics and profiles, with the
   `MetricsOverview` result objects, the `AuditStores::metrics()` and `profiles()` registry entries (selected by
   `elastic_audit_metrics.driver`, default `elasticsearch`), in-memory test stores, `LogDataFactory::metric()` and

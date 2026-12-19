@@ -15,8 +15,9 @@ activity logs are independent subsystems with separate configuration, queues, st
   subsystem that already holds logs unless asked: records are not moved between stores.
 - On the database driver, publish the migrations once (`--tag=elastic-audit-database`), run `php artisan migrate`, and
   schedule `http-logs:prune` and `activity-logs:prune` daily: a database has no lifecycle policy.
-- Metrics, profiles and the trace page need the Elasticsearch package (`tsitsishvili/elastic-audit` or
-  `tsitsishvili/audit-elasticsearch`), whichever driver the logs use.
+- Metrics, profiles and the trace page need a metrics store; the Elasticsearch package (`tsitsishvili/elastic-audit`) is
+  the only one so far, selected by `ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`, not the profiler
+  `ELASTIC_AUDIT_PROFILES_DRIVER`). Without a store, performance monitoring is off and health reports an error.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent setup and single-request verbs remain available. Do not
   use Laravel `pool()` / `batch()` for audited calls because they create separate requests without this middleware.
@@ -32,7 +33,7 @@ activity logs are independent subsystems with separate configuration, queues, st
   changes. Do not use `DB::listen()` as a substitute for an activity audit trail.
 - Logging dispatches queued jobs. Keep the configured queue worker running and use `Bus::fake()` when asserting job
   dispatch in tests; unit tests should not require a live Elasticsearch cluster or audit database.
-- Optional performance monitoring is disabled by default. When enabled it records transaction/span documents for HTTP,
+- Optional performance monitoring is disabled by default and needs a metrics store. When enabled it records transaction/span documents for HTTP,
   SQL, queue publish/run, commands, scheduled tasks, outbound HTTP, Redis, cache, mail, and notifications. Sampled PHP
   profiles require Excimer (recommended) or modern XHProf and use a separate profiles index. Preserve W3C HTTP/queue
   propagation and execution-local trace state; keep both queues running and tune sampling/thresholds.
@@ -69,7 +70,9 @@ activity logs are independent subsystems with separate configuration, queues, st
   `ElasticAuditMcp::auth(fn (Request $request, string $source): bool)`, which is separate from `Dashboard::auth`. Without
   a callback only the `local` environment is allowed. Never reuse dashboard access for it, never add write tools, and
   never enable `include_http_bodies` without being asked. Its tools work with every driver; `explain_trace` includes
-  spans only when metrics are on. See https://github.com/tsitsishvili/elastic-audit/blob/main/MCP.md.
+  spans only when metrics are on. Its route logs people in through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else
+  the app's `api` guard, else `sanctum`); keep an auth middleware on it, and name only guards that `config/auth.php`
+  defines. See https://github.com/tsitsishvili/audit-core/blob/main/MCP.md.
 - Finite `retentionDays` values must be `1`–`32767`; use `retainForever: true` for a permanent event and never pass both.
   Permanent documents are ignored by prune commands, but permanent storage on Elasticsearch also requires
   `log_elasticsearch.lifecycle.delete_enabled=false` because ILM deletes whole indexes independently.

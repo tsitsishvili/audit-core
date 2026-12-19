@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to this package are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.1.0] - Unreleased
+
+### Added
+
+- The APM data objects and their records (`MetricData`, `ProfileData` and the stored layout) now live in core, so a
+  storage driver implements them without owning their shape.
+- A test kit under `Tsitsishvili\ElasticAudit\Testing`: a Testbench `TestCase` that registers the core provider and a
+  driver's providers, in-memory HTTP and activity log stores, a log data factory, fixtures, and the
+  `HttpLogStoreContractTest` and `ActivityLogStoreContractTest` suites that every driver extends.
+- The Performance dashboard's views now ship with core (`resources/views/metrics`), and the core service provider
+  publishes every view under the `elastic-audit-views` tag.
+- CI, contribution and security documents, and the HTTP, activity and MCP guides now live in this repository.
+
+- `elastic-audit:health` checks performance monitoring in core: the capture, trace and profile settings, the profiler
+  extension, and an error when metrics are enabled but the configured driver has no metrics store.
+
+- `MetricsStore` and `ProfileStore`, the storage contracts for application performance metrics and profiles, with the
+  `MetricsOverview` result objects, the `AuditStores::metrics()` and `profiles()` registry entries (selected by
+  `elastic_audit_metrics.driver`, default `elasticsearch`), in-memory test stores, `LogDataFactory::metric()` and
+  `profile()`, and the `MetricsStoreContractTest` and `ProfileStoreContractTest` suites that every driver extends.
+- Application performance monitoring (APM) lives in core: capture (recorder, listeners, middleware, profilers, outgoing
+  trace propagation, the `Performance` facade), the `LogMetricBatchJob` and `LogProfileJob` queue jobs,
+  `config/elastic_audit_metrics.php` (publish tags `elastic-audit-metrics` and `elastic-audit`), the Performance
+  dashboard and trace search, the `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` commands, and the
+  [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md). It needs a metrics store;
+  `tsitsishvili/elastic-audit` provides the Elasticsearch one.
+- `Support\Apm::available()`: performance monitoring is active only when metrics are enabled and a store is registered
+  for `elastic_audit_metrics.driver`. Otherwise capture is inert and the prune commands print a message and exit 0.
+- `elastic_audit_metrics.driver` (`ELASTIC_AUDIT_METRICS_DRIVER`, default `elasticsearch`) selects the metrics store. It
+  is not `elastic_audit_metrics.profiles.driver`, which picks the profiler extension.
+
+### Changed
+
+- The Performance dashboard (overview, transactions, functions, trace and profile pages, and trace search) is served by
+  core from the configured `MetricsStore` and `ProfileStore`. The Performance pages need APM to be
+  available. Trace search and the trace page stay available whenever the dashboard is enabled: without APM the trace
+  page shows HTTP and activity rows with a notice. `TraceSpanSource` is bound to the metrics store at boot only when APM
+  is available.
+- The performance overview view receives `$overview` (a `MetricsOverview`) instead of `$data`; applications that
+  published the metrics views must republish them with `elastic-audit-views`.
+- The error shown when `elastic-audit:install` is run with `--metrics` or `--profiles` and no Elasticsearch driver is
+  installed now names `tsitsishvili/elastic-audit`.
+
+### Fixed
+
+- The MCP route no longer fails with `Auth guard [api] is not defined.` in applications without an `api` guard. It
+  authenticates through the guard named by the MCP configuration, and rejects a request with an error that says so when
+  none is defined.

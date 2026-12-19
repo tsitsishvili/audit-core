@@ -10,9 +10,8 @@ surrounding request behavior or exposing sensitive data.
 
 ## Inspect before editing
 
-1. Confirm Elastic Audit is installed and inspect its version: `tsitsishvili/elastic-audit` (both storage drivers),
-   or the split packages `tsitsishvili/audit-database` / `tsitsishvili/audit-elasticsearch` on
-   `tsitsishvili/audit-core`.
+1. Confirm Elastic Audit is installed and inspect its version: `tsitsishvili/audit-core` with a storage driver,
+   `tsitsishvili/elastic-audit` (Elasticsearch) or `tsitsishvili/audit-database`.
 2. Read the consuming application's `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`,
    `config/elastic_audit_metrics.php`, `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that
    exist). If package config has not been published and the user wants a full setup, run:
@@ -33,9 +32,8 @@ surrounding request behavior or exposing sensitive data.
    already holds logs unless asked: records are not moved between stores.
 6. When applications share aliases, confirm each one has a stable, unique `APP_NAME`. Source identity and execution
    origin are indexed and snapshotted before queue dispatch.
-7. Read `vendor/tsitsishvili/elastic-audit/AUDIT_LOGS.md` or `ACTIVITY_LOGS.md` when the task needs details beyond this
-   workflow. The split packages do not ship these guides; read them at
-   https://github.com/tsitsishvili/elastic-audit instead. Do not edit files under `vendor/`.
+7. Read `vendor/tsitsishvili/audit-core/AUDIT_LOGS.md`, `ACTIVITY_LOGS.md` or `MCP.md` when the task needs details
+   beyond this workflow. Do not edit files under `vendor/`.
 
 ## Log outgoing provider requests
 
@@ -161,10 +159,11 @@ when the domain needs a more specific origin.
 
 ## Configure operations
 
-Choose a storage driver per subsystem. Elasticsearch suits high volume and is the only store for metrics, profiles and
-the trace page, which need the Elasticsearch package (`tsitsishvili/elastic-audit` or
-`tsitsishvili/audit-elasticsearch`). The database driver suits applications without an Elasticsearch cluster and with
-moderate volume; point `AUDIT_DB_CONNECTION` at a dedicated connection so audit writes never share the application's
+Choose a storage driver per subsystem. Elasticsearch suits high volume and is the only metrics store so far, so metrics,
+profiles and the trace page need the Elasticsearch package (`tsitsishvili/elastic-audit`); the metrics store is chosen
+by `ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`), not the profiler `ELASTIC_AUDIT_PROFILES_DRIVER`. With no
+store, performance monitoring is off and health reports an error. The database driver suits applications without an
+Elasticsearch cluster and with moderate volume; point `AUDIT_DB_CONNECTION` at a dedicated connection so audit writes never share the application's
 transactions or load. Activity logs are on by default, so a database-only install sets `ACTIVITY_LOGS_DRIVER=database`
 or `ACTIVITY_LOGS_ENABLED=false`.
 

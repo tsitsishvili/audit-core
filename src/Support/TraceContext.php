@@ -94,7 +94,7 @@ final readonly class TraceContext
     public static function active(): ?self
     {
         try {
-            if (! config('elastic_audit_metrics.enabled') || ! app()->bound(ActiveTraceProvider::class)) {
+            if (! Apm::available()) {
                 return null;
             }
 

@@ -27,12 +27,30 @@
         "guzzlehttp/promises": "^2.0 || ^3.0",
         "psr/http-message": "^1.1 || ^2.0"
     },
+    "require-dev": {
+        "larastan/larastan": "^3.10",
+        "laravel/pint": "^1.29",
+        "orchestra/testbench": "^10.0 || ^11.0",
+        "phpunit/phpunit": "^10.0 || ^11.0 || ^12.0",
+        "laravel/mcp": "^1.3"
+    },
+    "conflict": {
+        "tsitsishvili/audit-elasticsearch": "*",
+        "tsitsishvili/elastic-audit": "<7.0"
+    },
     "suggest": {
-        "laravel/mcp": "Required to expose a read-only MCP server so AI assistants can query audit logs."
+        "laravel/mcp": "Required to expose a read-only MCP server so AI assistants can query audit logs.",
+        "ext-excimer": "Recommended low-overhead sampling profiler for continuous production profiles.",
+        "ext-xhprof": "Optional instrumentation profiler for detailed, opt-in PHP call profiles."
     },
     "autoload": {
         "psr-4": {
             "Tsitsishvili\\ElasticAudit\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tsitsishvili\\ElasticAudit\\Tests\\": "tests/"
         }
     },
     "extra": {
@@ -46,6 +64,17 @@
             }
         }
     },
+    "scripts": {
+        "analyse": "phpstan analyse --memory-limit=1G --no-progress --debug",
+        "format": "pint",
+        "format:test": "pint --test",
+        "test": "phpunit"
+    },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "config": {
+        "allow-plugins": {
+            "php-http/discovery": true
+        }
+    }
 }

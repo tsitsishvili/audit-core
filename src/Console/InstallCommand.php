@@ -10,6 +10,7 @@ use Illuminate\Support\Str;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\StorageInstaller;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Support\EnvironmentFile;
 
 use function Laravel\Prompts\multiselect;
@@ -83,11 +84,11 @@ class InstallCommand extends Command
         ],
     ];
 
-    /** The driver of the Elasticsearch storage, the default for logs and the only storage for these features. */
+    /** The driver of the Elasticsearch storage, the default for the logs. */
     private const ELASTICSEARCH = 'elasticsearch';
 
-    /** Features stored only in Elasticsearch, so offered only when its installer is registered. */
-    private const ELASTICSEARCH_FEATURES = ['metrics', 'profiles'];
+    /** Features stored by the metrics driver, so offered only when a metrics store is registered. */
+    private const METRICS_FEATURES = ['metrics', 'profiles'];
 
     /** The "What's left" line for the health check, listed once after every storage's steps. */
     private const HEALTH = 'php artisan elastic-audit:health';
@@ -135,8 +136,8 @@ class InstallCommand extends Command
         $installers         = $this->storageInstallers();
         $offered            = $this->offeredFeatures($installers);
 
-        if (array_filter(self::ELASTICSEARCH_FEATURES, fn (string $feature): bool => (bool) $this->option($feature) && ! in_array($feature, $offered, true)) !== []) {
-            $this->error('Performance and PHP profiles are stored only in Elasticsearch. Install it with composer require tsitsishvili/audit-elasticsearch, or leave out --metrics and --profiles.');
+        if (array_filter(self::METRICS_FEATURES, fn (string $feature): bool => (bool) $this->option($feature) && ! in_array($feature, $offered, true)) !== []) {
+            $this->error('Performance and PHP profiles need a metrics store. Install one with composer require tsitsishvili/elastic-audit, or leave out --metrics and --profiles.');
 
             return self::FAILURE;
         }
@@ -292,8 +293,15 @@ class InstallCommand extends Command
     {
         return array_values(array_filter(
             array_keys(self::FEATURES),
-            fn (string $feature): bool => isset($installers[self::ELASTICSEARCH]) || ! in_array($feature, self::ELASTICSEARCH_FEATURES, true),
+            fn (string $feature): bool => ! in_array($feature, self::METRICS_FEATURES, true) || $this->hasMetricsStore(),
         ));
+    }
+
+    private function hasMetricsStore(): bool
+    {
+        $stores = $this->laravel->make(AuditStores::class);
+
+        return $stores->has(AuditStores::METRICS, $stores->driver(AuditStores::METRICS));
     }
 
     /**
@@ -332,7 +340,7 @@ class InstallCommand extends Command
     }
 
     /**
-     * The driver of each chosen feature that stores data, in table order. Metrics and profiles use Elasticsearch; the
+     * The driver of each chosen feature that stores data, in table order. Metrics and profiles use the metrics driver; the
      * logs use their --*-driver option, else the answer to the storage question, else the default.
      *
      * @param  list<string>  $features
@@ -344,8 +352,8 @@ class InstallCommand extends Command
         $drivers = [];
 
         foreach ($features as $feature) {
-            if (in_array($feature, self::ELASTICSEARCH_FEATURES, true)) {
-                $drivers[$feature] = self::ELASTICSEARCH;
+            if (in_array($feature, self::METRICS_FEATURES, true)) {
+                $drivers[$feature] = $this->laravel->make(AuditStores::class)->driver(AuditStores::METRICS);
             } elseif (isset(self::CHOSEN_STORAGE[$feature]) && $installers !== []) {
                 $drivers[$feature] = $this->chooseDriver(self::CHOSEN_STORAGE[$feature], $installers);
             }
@@ -631,7 +639,18 @@ class InstallCommand extends Command
             }
 
             $lines[] = 'MCP server: it answers only in the local environment until you set ElasticAuditMcp::auth(). See MCP.md#who-can-use-it';
-            $lines[] = 'MCP server: set up Passport for the assistants\' login. See MCP.md#login-oauth-for-claude-and-chatgpt';
+            $auth    = ElasticAuditMcp::routeAuth();
+
+            foreach ($auth['problems'] as $problem) {
+                // The health report may already have put it under "What's left".
+                if (! in_array("Health: MCP: {$problem}", $this->left, true)) {
+                    $lines[] = "MCP server: {$problem} See MCP.md#login-oauth-for-claude-and-chatgpt";
+                }
+            }
+
+            if ($auth['problems'] === [] && $auth['guards'] !== []) {
+                $lines[] = 'MCP server: people log in through the '.implode(' or ', $auth['guards']).' auth guard. Claude and ChatGPT log in over OAuth, which needs Passport. See MCP.md#login-oauth-for-claude-and-chatgpt';
+            }
         }
 
         $this->newLine();

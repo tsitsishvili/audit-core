@@ -10,7 +10,12 @@ final class UnknownStoreDriver extends InvalidArgumentException
 {
     public static function for(string $subsystem, string $driver): self
     {
-        $label = $subsystem === AuditStores::ACTIVITY ? 'Activity logs' : 'HTTP logs';
+        $label = match ($subsystem) {
+            AuditStores::ACTIVITY => 'Activity logs',
+            AuditStores::METRICS  => 'APM metrics',
+            AuditStores::PROFILES => 'APM profiles',
+            default               => 'HTTP logs',
+        };
 
         return new self("{$label} use the [{$driver}] storage driver, which no installed package provides.");
     }

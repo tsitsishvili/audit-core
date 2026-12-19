@@ -6,8 +6,6 @@
 @import 'tailwindcss' source(none);
 
 @source '../views';
-/* The Performance dashboard's views ship in the Elasticsearch package but use these same built assets. */
-@source '../../../elasticsearch/resources/views';
 
 @custom-variant dark (&:is(.dark *));
 

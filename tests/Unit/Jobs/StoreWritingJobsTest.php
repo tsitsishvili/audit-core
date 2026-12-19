@@ -12,11 +12,15 @@ use Tsitsishvili\ElasticAudit\Jobs\LogActivityBatchJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestBatchJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestJob;
+use Tsitsishvili\ElasticAudit\Jobs\LogMetricBatchJob;
+use Tsitsishvili\ElasticAudit\Jobs\LogProfileJob;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryMetricsStore;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryProfileStore;
 use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
@@ -85,6 +89,40 @@ class StoreWritingJobsTest extends TestCase
         $this->assertArrayHasKey($activityJob->data->eventId, $activity->records);
     }
 
+    public function test_the_metric_batch_job_writes_through_the_metrics_store(): void
+    {
+        $fake  = $this->fakeMetricsStore();
+        $items = [LogDataFactory::metric(['eventId' => 'metric-1']), LogDataFactory::metric(['eventId' => 'metric-2'])];
+
+        LogMetricBatchJob::dispatchSync($items);
+
+        $this->assertEquals($items, $fake->written);
+    }
+
+    public function test_the_profile_job_writes_through_the_profile_store(): void
+    {
+        $fake    = $this->fakeProfileStore();
+        $profile = LogDataFactory::profile();
+
+        LogProfileJob::dispatchSync($profile);
+
+        $this->assertEquals([$profile], $fake->written);
+    }
+
+    public function test_a_metric_batch_job_serialized_before_the_upgrade_still_runs(): void
+    {
+        $fake = $this->fakeMetricsStore();
+
+        $job = unserialize(file_get_contents(__DIR__.'/../../Fixtures/v6/metric-batch-job.txt'));
+
+        $this->assertInstanceOf(LogMetricBatchJob::class, $job);
+
+        app()->call([$job, 'handle']);
+
+        $this->assertCount(1, $fake->written);
+        $this->assertSame($job->items[0]->eventId, $fake->written[0]->eventId);
+    }
+
     public function test_failure_listener_registered_by_class_name_still_fires(): void
     {
         $failing = $this->createStub(HttpLogStore::class);
@@ -125,6 +163,24 @@ class StoreWritingJobsTest extends TestCase
         $fake = new InMemoryActivityLogStore;
         app(AuditStores::class)->extend(AuditStores::ACTIVITY, 'memory', fn () => $fake);
         config(['activity_logs.driver' => 'memory']);
+
+        return $fake;
+    }
+
+    private function fakeMetricsStore(): InMemoryMetricsStore
+    {
+        $fake = new InMemoryMetricsStore;
+        app(AuditStores::class)->extend(AuditStores::METRICS, 'memory', fn () => $fake);
+        config(['elastic_audit_metrics.driver' => 'memory']);
+
+        return $fake;
+    }
+
+    private function fakeProfileStore(): InMemoryProfileStore
+    {
+        $fake = new InMemoryProfileStore;
+        app(AuditStores::class)->extend(AuditStores::PROFILES, 'memory', fn () => $fake);
+        config(['elastic_audit_metrics.driver' => 'memory']);
 
         return $fake;
     }

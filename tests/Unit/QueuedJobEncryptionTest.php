@@ -18,9 +18,12 @@ use Tsitsishvili\ElasticAudit\Jobs\LogActivityBatchJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestBatchJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogHttpRequestJob;
+use Tsitsishvili\ElasticAudit\Jobs\LogMetricBatchJob;
+use Tsitsishvili\ElasticAudit\Jobs\LogProfileJob;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
 class QueuedJobEncryptionTest extends TestCase
@@ -48,6 +51,8 @@ class QueuedJobEncryptionTest extends TestCase
             new LogActivityBatchJob([$activity]),
             new LogHttpRequestJob($http),
             new LogHttpRequestBatchJob([$http]),
+            new LogMetricBatchJob([LogDataFactory::metric()]),
+            new LogProfileJob(LogDataFactory::profile()),
         ];
 
         foreach ($jobs as $job) {

@@ -17,6 +17,7 @@ use Tsitsishvili\ElasticAudit\DataTransferObjects\MetricData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ProfileData;
 use Tsitsishvili\ElasticAudit\Jobs\LogMetricBatchJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogProfileJob;
+use Tsitsishvili\ElasticAudit\Support\Apm;
 use Tsitsishvili\ElasticAudit\Support\ApplicationFrames;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
 use Tsitsishvili\ElasticAudit\Support\ExecutionContextId;
@@ -69,7 +70,7 @@ final class MetricsRecorder implements ActiveTraceProvider
 
     public function enabled(): bool
     {
-        return (bool) $this->setting('enabled', false);
+        return Apm::available();
     }
 
     public function isSuppressed(): bool

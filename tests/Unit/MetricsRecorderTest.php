@@ -25,6 +25,7 @@ class MetricsRecorderTest extends TestCase
     public function test_disabled_recorder_is_a_no_op(): void
     {
         Bus::fake();
+        config(['elastic_audit_metrics.enabled' => false]);
         $recorder = new MetricsRecorder(config: ['enabled' => false]);
 
         $token = $recorder->begin('http', MetricData::TYPE_HTTP_SERVER, 'GET /');
@@ -494,6 +495,14 @@ class MetricsRecorderTest extends TestCase
         $valid = '00-'.str_repeat('a', 32).'-'.str_repeat('b', 16).'-01';
         $recorder->begin('http', MetricData::TYPE_HTTP_SERVER, 'GET /', upstream: TraceContext::fromTraceParent($valid, 'vendor=1'));
         $this->assertSame('vendor=1', $recorder->propagationContext()?->traceState);
+    }
+
+    protected function getEnvironmentSetUp($app): void
+    {
+        parent::getEnvironmentSetUp($app);
+
+        $app['config']->set('elastic_audit_metrics.enabled', true);
+        $this->useInMemoryMetricsStore($app);
     }
 
     /** @param list<array{function: string, self_ms: float, total_ms: float, calls: ?int}> $timings */

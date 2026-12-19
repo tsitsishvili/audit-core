@@ -57,6 +57,7 @@ use Tsitsishvili\ElasticAudit\Services\Redactors\SensitiveDataRedactor;
 use Tsitsishvili\ElasticAudit\Services\SqlStatementNormalizer;
 use Tsitsishvili\ElasticAudit\Services\XhprofFunctionProfiler;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
+use Tsitsishvili\ElasticAudit\Support\Apm;
 use Tsitsishvili\ElasticAudit\Support\AuditFailureReporter;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
 use Tsitsishvili\ElasticAudit\Support\DashboardPrefix;
@@ -230,7 +231,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
 
     private function registerApplicationMetrics(): void
     {
-        if (! (bool) $this->app['config']->get('elastic_audit_metrics.enabled', false)) {
+        if (! Apm::available()) {
             return;
         }
 
@@ -273,7 +274,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
     {
         Queue::createPayloadUsing(function (?string $connection = null, ?string $queue = null, array $payload = []): array {
             if (isset($payload['elastic_audit_trace'])
-                || ! (bool) config('elastic_audit_metrics.enabled', false)
+                || ! Apm::available()
                 || ! (bool) config('elastic_audit_metrics.trace.propagate_queue', true)) {
                 return [];
             }

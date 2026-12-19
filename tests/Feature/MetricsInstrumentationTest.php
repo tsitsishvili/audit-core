@@ -765,5 +765,7 @@ class MetricsInstrumentationTest extends TestCase
 
         $app['config']->set('elastic_audit_metrics.enabled', true);
         $app['config']->set('elastic_audit_metrics.profiles.enabled', false);
+
+        $this->useInMemoryMetricsStore($app);
     }
 }

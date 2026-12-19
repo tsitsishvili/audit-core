@@ -13,13 +13,13 @@ file is the equivalent for applications that do not use Boost.
 
 Elastic Audit records third-party HTTP traffic and actor/model activity in Elasticsearch or a database. It has two
 independent audit subsystems, each with its own storage driver, plus optional application performance metrics that
-need Elasticsearch:
+need a metrics store (today `tsitsishvili/elastic-audit`, in Elasticsearch):
 
 | Subsystem       | Entry points                                   | Config                             | Storage                                 |
 | --------------- | ---------------------------------------------- | ---------------------------------- | --------------------------------------- |
 | Audit/HTTP logs | `HttpLog` facade, HTTP middleware              | `config/http_logs.php`             | `driver`: `elasticsearch` or `database` |
 | Activity logs   | `ActivityLog` facade, `ActivityLoggable` trait | `config/activity_logs.php`         | `driver`: `elasticsearch` or `database` |
-| Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | Elasticsearch only                      |
+| Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | `driver`: `elasticsearch` (only store)  |
 
 The Elasticsearch driver uses the connection in `config/log_elasticsearch.php`; the database driver uses the connection
 and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` is the Elasticsearch driver and
@@ -43,9 +43,13 @@ and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` is 
 - On the database driver, publish the migrations once (`--tag=elastic-audit-database`) and run `php artisan migrate`;
   publishing them again adds duplicate migration files. **Schedule `http-logs:prune` and `activity-logs:prune` daily on
   the database driver:** a database has no lifecycle policy, so nothing else deletes expired rows.
-- **Metrics, profiles and the trace page need the Elasticsearch package** (`tsitsishvili/elastic-audit`),
-  whichever driver the logs use. A database-only install has none of them; find
-  related rows there with the `request_id` and `trace_id` filters.
+- **Metrics, profiles and the trace page need a metrics store**: the Elasticsearch package
+  (`tsitsishvili/elastic-audit`) is the only one so far, whichever driver the logs use. The store is chosen by
+  `ELASTIC_AUDIT_METRICS_DRIVER` (`elastic_audit_metrics.driver`, default `elasticsearch`; not
+  `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the profiler extension). With no store registered, performance monitoring
+  is off, its dashboard routes do not exist and `elastic-audit:health` reports an error. A database-only install has
+  none of them; find related rows there with the `request_id` and `trace_id` filters. The guide is
+  [METRICS.md](METRICS.md).
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent configuration and single-request verbs stay available.
   Do not use Laravel `pool()` / `batch()` for audited calls: they create separate pending requests without the package
@@ -187,7 +191,7 @@ php artisan vendor:publish --tag=elastic-audit   # config + enum stubs
 php artisan elastic-audit:lifecycle-policy       # install first
 php artisan http-logs:create-index               # only if HTTP logs are enabled
 php artisan activity-logs:create-index           # only if activity logs are enabled
-php artisan elastic-audit:metrics:create-index   # only if metrics are enabled
+php artisan elastic-audit:metrics:create-index   # only if metrics are enabled (Elasticsearch store)
 php artisan elastic-audit:profiles:create-index  # only if profiles are enabled
 php artisan elastic-audit:health
 ```
@@ -234,7 +238,8 @@ These guides live in this repository:
 - [Activity Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/ACTIVITY_LOGS.md) — activity config,
   manual logging, the `ActivityLoggable` trait, dashboard.
 - [MCP Guide](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md) — the read-only MCP server.
+- [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md) — performance monitoring and profiles.
 - [README](https://github.com/tsitsishvili/audit-core/blob/main/README.md) — configuration, the installer and AI agent
   resources.
 - [elastic-audit README](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md) — the Elasticsearch driver:
-  connection, commands, health checks and performance monitoring.
+  connection, commands, health checks and the metrics store.

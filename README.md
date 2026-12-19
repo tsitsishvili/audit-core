@@ -140,9 +140,10 @@ Published files are copies. Re-run the command with `--force` after upgrading th
 - [Installer](#installer) and [AI agents](#ai-agents)
 - [Audit Logs](AUDIT_LOGS.md) and [Activity Logs](ACTIVITY_LOGS.md): the guides for HTTP and activity logs
 - [MCP](MCP.md): the read-only MCP server
+- [Metrics](METRICS.md): application performance monitoring, the Performance dashboard and profiles
 - [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md)
-- [Elastic Audit](https://github.com/tsitsishvili/elastic-audit#readme): the Elasticsearch driver, performance
-  metrics and the upgrade notes
+- [Elastic Audit](https://github.com/tsitsishvili/elastic-audit#readme): the Elasticsearch driver, its metrics store
+  and the upgrade notes
 
 ## License
 

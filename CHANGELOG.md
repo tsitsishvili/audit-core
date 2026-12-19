@@ -19,20 +19,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Performance dashboard's views now ship with core (`resources/views/metrics`), and the core service provider
   publishes every view under the `elastic-audit-views` tag.
 - CI, contribution and security documents, and the HTTP, activity and MCP guides now live in this repository.
-
 - `elastic-audit:health` checks performance monitoring in core: the capture, trace and profile settings, the profiler
   extension, and an error when metrics are enabled but the configured driver has no metrics store.
-
 - `MetricsStore` and `ProfileStore`, the storage contracts for application performance metrics and profiles, with the
   `MetricsOverview` result objects, the `AuditStores::metrics()` and `profiles()` registry entries (selected by
   `elastic_audit_metrics.driver`, default `elasticsearch`), in-memory test stores, `LogDataFactory::metric()` and
   `profile()`, and the `MetricsStoreContractTest` and `ProfileStoreContractTest` suites that every driver extends.
+- Application performance monitoring (APM) lives in core: capture (recorder, listeners, middleware, profilers, outgoing
+  trace propagation, the `Performance` facade), the `LogMetricBatchJob` and `LogProfileJob` queue jobs,
+  `config/elastic_audit_metrics.php` (publish tags `elastic-audit-metrics` and `elastic-audit`), the Performance
+  dashboard and trace search, the `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` commands, and the
+  [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md). It needs a metrics store; `tsitsishvili/elastic-audit` provides the Elasticsearch one.
+- `Support\Apm::available()`: performance monitoring is active only when metrics are enabled and a store is registered
+  for `elastic_audit_metrics.driver`. Otherwise capture is inert and the prune commands print a message and exit 0.
+- `elastic_audit_metrics.driver` (`ELASTIC_AUDIT_METRICS_DRIVER`, default `elasticsearch`) selects the metrics store. It
+  is not `elastic_audit_metrics.profiles.driver`, which picks the profiler extension.
 
 ### Changed
 
 - The Performance dashboard (overview, transactions, functions, trace and profile pages, and trace search) is served by
   core from the configured `MetricsStore` and `ProfileStore`. Its routes exist only when APM is available, and
   `TraceSpanSource` is bound to the metrics store at boot under the same condition.
+- The performance overview view receives `$overview` (a `MetricsOverview`) instead of `$data`; applications that
+  published the metrics views must republish them with `elastic-audit-views`.
 - The error shown when `elastic-audit:install` is run with `--metrics` or `--profiles` and no Elasticsearch driver is
   installed now names `tsitsishvili/elastic-audit`.
 

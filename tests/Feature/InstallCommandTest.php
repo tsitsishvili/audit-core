@@ -124,6 +124,16 @@ class InstallCommandTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_an_empty_metrics_driver_falls_back_to_elasticsearch_like_runtime(): void
+    {
+        config(['elastic_audit_metrics.driver' => '']);
+        $this->app->make(AuditStores::class)->extend(AuditStores::METRICS, 'elasticsearch', static fn (): InMemoryMetricsStore => new InMemoryMetricsStore);
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])
+            ->doesntExpectOutputToContain('need a metrics store')
+            ->assertSuccessful();
+    }
+
     public function test_elasticsearch_sets_up_only_its_features(): void
     {
         $this->skipWithoutEnvWriter();

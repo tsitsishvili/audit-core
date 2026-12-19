@@ -454,8 +454,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
     {
         $dashboard = $this->app['config']['elastic_audit_metrics']['dashboard'] ?? [];
 
-        // The pages read the metrics store, so without one they have nothing to show.
-        if (! (bool) ($dashboard['enabled'] ?? false) || ! Apm::available()) {
+        if (! (bool) ($dashboard['enabled'] ?? false)) {
             return;
         }
 
@@ -464,6 +463,11 @@ class ElasticAuditServiceProvider extends ServiceProvider
             'middleware' => array_merge((array) ($dashboard['middleware'] ?? ['web']), [AuthorizeDashboard::class]),
             'as'         => 'elastic-audit-metrics.',
         ], function (): void {
+            // Trace search and the trace page need no metrics store; the Performance pages do.
+            if (Apm::available()) {
+                $this->loadRoutesFrom(__DIR__.'/../routes/metrics_dashboard_apm.php');
+            }
+
             $this->loadRoutesFrom(__DIR__.'/../routes/metrics_dashboard.php');
         });
     }

@@ -28,6 +28,10 @@ final class AuditStores
     public function __construct(private readonly Container $container) {}
 
     /**
+     * Register a store factory. Call it during the driver package's register() (for example from
+     * callAfterResolving(AuditStores::class, ...)), not boot(): whether APM is available is decided
+     * in core's boot(), and a store added later is not seen.
+     *
      * @param  Closure(Container): (HttpLogStore|ActivityLogStore|MetricsStore|ProfileStore)  $factory
      */
     public function extend(string $subsystem, string $driver, Closure $factory): void

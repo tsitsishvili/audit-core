@@ -162,8 +162,8 @@ when the domain needs a more specific origin.
 Choose a storage driver per subsystem. Elasticsearch suits high volume and is the only metrics store so far, so metrics,
 profiles and the trace page need the Elasticsearch package (`tsitsishvili/elastic-audit`); the metrics store is chosen
 by `ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`), not the profiler `ELASTIC_AUDIT_PROFILES_DRIVER`. With no
-store, performance monitoring is off and health reports an error. The database driver suits applications without an Elasticsearch cluster and with
-moderate volume; point `AUDIT_DB_CONNECTION` at a dedicated connection so audit writes never share the application's
+store, performance monitoring is off and health reports an error. The database driver suits applications without an
+Elasticsearch cluster and with moderate volume; point `AUDIT_DB_CONNECTION` at a dedicated connection so audit writes never share the application's
 transactions or load. Activity logs are on by default, so a database-only install sets `ACTIVITY_LOGS_DRIVER=database`
 or `ACTIVITY_LOGS_ENABLED=false`.
 

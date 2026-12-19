@@ -21,7 +21,7 @@
         ],
         'metrics' => [
             'label'   => 'Performance',
-            // The Elasticsearch provider registers these routes; without it there is nothing to link to.
+            // The Performance pages are registered only when APM is available; without them there is nothing to link to.
             'enabled' => (bool) config('elastic_audit_metrics.dashboard.enabled', false) && \Illuminate\Support\Facades\Route::has('elastic-audit-metrics.overview'),
             'route'   => 'elastic-audit-metrics.overview',
             'tabs'    => [
@@ -94,11 +94,14 @@
          class="hidden flex-col gap-5 px-3 pb-4 text-sm lg:flex lg:flex-1 lg:overflow-y-auto">
         @foreach ($dashboards as $key => $dash)
             @continue($key !== $current && ! $dash['enabled'])
+            {{-- Pages that are not registered (the Performance pages without APM) are left out. --}}
+            @php $tabs = array_values(array_filter($dash['tabs'], fn (array $tab): bool => \Illuminate\Support\Facades\Route::has($tab['route']))); @endphp
+            @continue($tabs === [])
             <div>
                 <div class="px-3 pb-1 text-xs font-semibold uppercase tracking-wide {{ $key === $current ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500' }}">
                     {{ $dash['label'] }}
                 </div>
-                @foreach ($dash['tabs'] as $tab)
+                @foreach ($tabs as $tab)
                     @php $active = request()->routeIs($tab['match']); @endphp
                     <a href="{{ route($tab['route'], [], false) }}"
                        @if ($active) aria-current="page" @endif

@@ -17,6 +17,7 @@ use Tsitsishvili\ElasticAudit\Contracts\Storage\ProfileStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
 use Tsitsishvili\ElasticAudit\Dashboard\TraceTimeline;
 use Tsitsishvili\ElasticAudit\Storage\MetricsOverview;
+use Tsitsishvili\ElasticAudit\Support\Apm;
 
 final class MetricsDashboardController
 {
@@ -57,11 +58,7 @@ final class MetricsDashboardController
         'spans'    => 'transaction.span_count',
     ];
 
-    public function __construct(
-        private readonly MetricsStore $store,
-    ) {}
-
-    public function overview(Request $request): View
+    public function overview(Request $request, MetricsStore $store): View
     {
         [$range, $interval, $filters] = $this->window($request);
 
@@ -70,8 +67,8 @@ final class MetricsDashboardController
         $functions = [];
 
         try {
-            $overview  = $this->store->overview($filters);
-            $functions = $this->store->functions($filters);
+            $overview  = $store->overview($filters);
+            $functions = $store->functions($filters);
         } catch (Throwable $exception) {
             $error = $this->queryError($exception);
         }
@@ -83,7 +80,7 @@ final class MetricsDashboardController
         ]);
     }
 
-    public function functions(Request $request): View
+    public function functions(Request $request, MetricsStore $store): View
     {
         [$range, $interval, $filters] = $this->window($request);
 
@@ -101,7 +98,7 @@ final class MetricsDashboardController
         }
 
         try {
-            $rows = $this->store->functionStatistics($filters, sort: $sort);
+            $rows = $store->functionStatistics($filters, sort: $sort);
         } catch (Throwable $exception) {
             $error = $this->queryError($exception);
         }
@@ -114,7 +111,7 @@ final class MetricsDashboardController
         ]);
     }
 
-    public function transactions(Request $request): View
+    public function transactions(Request $request, MetricsStore $store): View
     {
         $filters = $this->filters($request);
         $page    = max(1, (int) $request->query('page', 1));
@@ -128,14 +125,14 @@ final class MetricsDashboardController
         $options = ['types' => [], 'services' => []];
 
         try {
-            $data = $this->store->transactions(
+            $data = $store->transactions(
                 [...$filters, 'timezone' => $this->timezone()],
                 $page,
                 $perPage,
                 self::TRANSACTION_SORTS[$sort],
                 $dir,
             );
-            $options = $this->store->filterOptions();
+            $options = $store->filterOptions();
         } catch (Throwable $exception) {
             $error = $this->queryError($exception);
         }
@@ -156,14 +153,19 @@ final class MetricsDashboardController
         $metrics      = [];
         $audit        = [DashboardAccess::HTTP => [], DashboardAccess::ACTIVITY => []];
 
-        try {
-            ['hits' => $metrics, 'total' => $metricsTotal] = $this->store->trace($traceId);
+        // The store is resolved here, not in the constructor: with APM off there may be none, and the page still works.
+        $apm = Apm::available();
 
-            if ($metricsTotal > count($metrics)) {
-                $truncated[DashboardAccess::METRICS] = $metricsTotal;
+        if ($apm) {
+            try {
+                ['hits' => $metrics, 'total' => $metricsTotal] = $container->make(MetricsStore::class)->trace($traceId);
+
+                if ($metricsTotal > count($metrics)) {
+                    $truncated[DashboardAccess::METRICS] = $metricsTotal;
+                }
+            } catch (Throwable $exception) {
+                $sourceErrors[DashboardAccess::METRICS] = $this->queryError($exception, ['source' => DashboardAccess::METRICS, 'trace_id' => $traceId]);
             }
-        } catch (Throwable $exception) {
-            $sourceErrors[DashboardAccess::METRICS] = $this->queryError($exception, ['source' => DashboardAccess::METRICS, 'trace_id' => $traceId]);
         }
 
         // HTTP and activity rows come from each subsystem's configured store, which may be the database.
@@ -197,7 +199,7 @@ final class MetricsDashboardController
 
         abort_if($timeline['rows'] === [] && $timeline['profiled'] === [] && $sourceErrors === [], 404);
 
-        return view('elastic-audit::metrics.trace', compact('timeline', 'sourceErrors', 'auditHidden', 'truncated', 'traceId') + [
+        return view('elastic-audit::metrics.trace', compact('timeline', 'sourceErrors', 'auditHidden', 'truncated', 'traceId', 'apm') + [
             'timezone'   => $this->timezone(),
             'auditCap'   => self::AUDIT_ROWS_PER_SOURCE,
             'metricsCap' => MetricsStore::TRACE_DOCUMENT_LIMIT,

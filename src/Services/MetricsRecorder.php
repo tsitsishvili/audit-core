@@ -61,6 +61,9 @@ final class MetricsRecorder implements ActiveTraceProvider
 
     private bool $rootlessFlushArranged = false;
 
+    /** Whether APM is available, decided once: the check is made for every recorded span. */
+    private ?bool $storeAvailable = null;
+
     /** @param array<string, mixed>|null $config */
     public function __construct(
         private readonly ?array $config = null,
@@ -70,7 +73,7 @@ final class MetricsRecorder implements ActiveTraceProvider
 
     public function enabled(): bool
     {
-        return Apm::available();
+        return (bool) $this->setting('enabled', false) && ($this->storeAvailable ??= Apm::available());
     }
 
     public function isSuppressed(): bool
@@ -102,6 +105,8 @@ final class MetricsRecorder implements ActiveTraceProvider
      */
     public function reset(): void
     {
+        $this->storeAvailable = null;
+
         $current = $this->slot();
 
         // Under Swoole every request is a new coroutine, so a leaked root sits in a slot no

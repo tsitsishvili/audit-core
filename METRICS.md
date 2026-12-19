@@ -17,9 +17,10 @@ lifecycle. Which store is used is chosen by `elastic_audit_metrics.driver` (`ELA
 `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP profiler extension.
 
 With metrics enabled but no store registered for the driver, performance monitoring is inert: nothing is captured, the
-dashboard and trace routes are not registered, `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` print a
+Performance pages are not registered (trace search and the trace page stay, rendering HTTP and activity rows with a
+notice), `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` print a
 message and exit 0, and `elastic-audit:health` reports an error. An application with only the database driver installed
-has no metrics, profiles, performance dashboard or trace page, and its logs carry a trace ID only when an incoming
+has no metrics, profiles or Performance pages, and its logs carry a trace ID only when an incoming
 `traceparent` header or the log context supplies one.
 
 ## Enable and provision
@@ -257,10 +258,15 @@ with ordinary backslashes.
 
 ## Dashboard
 
-When `dashboard.enabled=true` and performance monitoring is available (metrics enabled and a store registered), the performance UI is served at `/logger/metrics` by default. It provides throughput,
-average and percentile latency, failure rate, type/slow-transaction groups, a transaction list, trace waterfall, and
+When `dashboard.enabled=true` and performance monitoring is available (metrics enabled and a store registered), the
+performance UI is served at `/logger/metrics` by default. It provides throughput, average and percentile latency, failure rate, type/slow-transaction groups, a transaction list, trace waterfall, and
 linked profile hot frames/raw payload. It uses the same `Dashboard::auth(...)` authorization callback as the audit
 dashboards and is local-only until the application overrides that callback.
+
+Trace search and the trace page do not need a metrics store: they are available whenever `dashboard.enabled=true`, even
+with performance monitoring off. Only the Performance pages (overview, transactions, functions and profiles) need APM
+to be available.
+
 HTTP and activity audit rows appear on a trace page only when that dashboard is enabled and uses the same
 `dashboard.middleware` as the performance dashboard. Rows from a disabled dashboard are left out; when it is enabled
 but uses different middleware, its rows are withheld and the page says some audit data is hidden.

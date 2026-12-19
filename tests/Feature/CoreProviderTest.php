@@ -84,17 +84,19 @@ class CoreProviderTest extends TestCase
         $this->assertSame($this->app->make(MetricsRecorder::class), $this->app->make(ActiveTraceProvider::class));
     }
 
-    public function test_dashboards_do_not_link_to_metrics_pages_without_their_routes(): void
+    public function test_dashboards_link_only_to_the_metrics_routes_that_exist(): void
     {
-        // A metrics config file kept from an earlier install switches the dashboard on, but nothing registers its routes.
+        // A metrics config file kept from an earlier install switches the dashboard on, but without a metrics store
+        // only trace search is registered, not the Performance pages.
         config(['elastic_audit_metrics.dashboard.enabled' => true]);
         $this->http->write(LogDataFactory::http(['eventId' => 'evt-1']));
 
         foreach ([route('http-logs.overview', [], false), route('http-logs.logs.index', [], false), route('http-logs.logs.show', 'evt-1', false)] as $url) {
             $this->get($url)
                 ->assertOk()
-                ->assertDontSee('/metrics', false)
-                ->assertDontSee('Find trace or request ID');
+                ->assertDontSee('/metrics/transactions', false)
+                ->assertDontSee('/metrics/functions', false)
+                ->assertSee('Find trace or request ID');
         }
     }
 }

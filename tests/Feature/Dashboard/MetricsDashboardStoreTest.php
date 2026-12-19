@@ -8,8 +8,10 @@ use Illuminate\Support\Facades\Route;
 use Orchestra\Testbench\Attributes\DefineEnvironment;
 use Tsitsishvili\ElasticAudit\Contracts\TraceSpanSource;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Storage\MetricsOverview;
 use Tsitsishvili\ElasticAudit\Storage\MetricsOverviewBucket;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryMetricsStore;
 use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
@@ -67,11 +69,45 @@ class MetricsDashboardStoreTest extends TestCase
     }
 
     #[DefineEnvironment('useDatabaseDriver')]
-    public function test_without_a_metrics_store_the_performance_routes_do_not_exist(): void
+    public function test_without_a_metrics_store_only_the_performance_routes_are_missing(): void
     {
-        $this->assertFalse(Route::has('elastic-audit-metrics.overview'));
-        $this->assertFalse(Route::has('elastic-audit-metrics.find'));
+        foreach (['overview', 'transactions', 'functions', 'profiles.show'] as $name) {
+            $this->assertFalse(Route::has("elastic-audit-metrics.{$name}"), $name);
+        }
+
+        $this->assertTrue(Route::has('elastic-audit-metrics.find'));
+        $this->assertTrue(Route::has('elastic-audit-metrics.traces.show'));
         $this->assertFalse($this->app->bound(TraceSpanSource::class));
+    }
+
+    #[DefineEnvironment('useDatabaseDriver')]
+    public function test_without_a_metrics_store_the_trace_page_shows_http_rows_and_a_notice(): void
+    {
+        $traceId = str_repeat('c', 32);
+        $http    = new InMemoryHttpLogStore;
+        $http->write(LogDataFactory::http(['eventId' => 'evt-no-apm', 'traceId' => $traceId]));
+        app(AuditStores::class)->extend(AuditStores::HTTP, 'memory', fn () => $http);
+        config(['http_logs.driver' => 'memory', 'http_logs.dashboard.enabled' => true, 'activity_logs.dashboard.enabled' => false]);
+
+        $this->get(route('elastic-audit-metrics.traces.show', $traceId, false))
+            ->assertOk()
+            ->assertSee('/orders')
+            ->assertSee('performance monitoring is not available', false);
+
+        $this->get(route('elastic-audit-metrics.traces.show', str_repeat('d', 32), false))->assertNotFound();
+    }
+
+    #[DefineEnvironment('useDatabaseDriver')]
+    public function test_without_a_metrics_store_the_id_search_resolves_an_http_event_id(): void
+    {
+        $traceId = str_repeat('e', 32);
+        $http    = new InMemoryHttpLogStore;
+        $http->write(LogDataFactory::http(['eventId' => 'evt-search', 'requestId' => 'req-search', 'traceId' => $traceId]));
+        app(AuditStores::class)->extend(AuditStores::HTTP, 'memory', fn () => $http);
+        config(['http_logs.driver' => 'memory', 'http_logs.dashboard.enabled' => true]);
+
+        $this->get(route('elastic-audit-metrics.find', ['id' => 'evt-search'], false))
+            ->assertRedirect(route('elastic-audit-metrics.traces.show', $traceId));
     }
 
     public function test_the_trace_span_source_reads_the_metrics_store(): void

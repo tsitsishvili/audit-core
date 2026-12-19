@@ -299,7 +299,9 @@ class InstallCommand extends Command
 
     private function hasMetricsStore(): bool
     {
-        return $this->laravel->make(AuditStores::class)->drivers(AuditStores::METRICS) !== [];
+        $stores = $this->laravel->make(AuditStores::class);
+
+        return $stores->has(AuditStores::METRICS, $stores->driver(AuditStores::METRICS));
     }
 
     /**
@@ -351,7 +353,7 @@ class InstallCommand extends Command
 
         foreach ($features as $feature) {
             if (in_array($feature, self::METRICS_FEATURES, true)) {
-                $drivers[$feature] = (string) config('elastic_audit_metrics.driver');
+                $drivers[$feature] = $this->laravel->make(AuditStores::class)->driver(AuditStores::METRICS);
             } elseif (isset(self::CHOSEN_STORAGE[$feature]) && $installers !== []) {
                 $drivers[$feature] = $this->chooseDriver(self::CHOSEN_STORAGE[$feature], $installers);
             }

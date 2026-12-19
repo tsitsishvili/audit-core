@@ -16,6 +16,7 @@ use Tsitsishvili\ElasticAudit\DataTransferObjects\MetricData;
 use Tsitsishvili\ElasticAudit\Jobs\LogMetricBatchJob;
 use Tsitsishvili\ElasticAudit\Jobs\LogProfileJob;
 use Tsitsishvili\ElasticAudit\Services\MetricsRecorder;
+use Tsitsishvili\ElasticAudit\Support\Apm;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
 use Tsitsishvili\ElasticAudit\Support\TraceContext;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
@@ -25,7 +26,7 @@ class MetricsRecorderTest extends TestCase
     public function test_disabled_recorder_is_a_no_op(): void
     {
         Bus::fake();
-        config(['elastic_audit_metrics.enabled' => false]);
+        $this->assertTrue(Apm::available());
         $recorder = new MetricsRecorder(config: ['enabled' => false]);
 
         $token = $recorder->begin('http', MetricData::TYPE_HTTP_SERVER, 'GET /');
@@ -37,6 +38,7 @@ class MetricsRecorderTest extends TestCase
             1.0,
         );
 
+        $this->assertFalse($recorder->enabled());
         $this->assertNull($token);
         Bus::assertNotDispatched(LogMetricBatchJob::class);
     }

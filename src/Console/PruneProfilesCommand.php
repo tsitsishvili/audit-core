@@ -16,9 +16,9 @@ final class PruneProfilesCommand extends Command
 
     public function handle(AuditStores $stores): int
     {
-        $driver = $stores->driver(AuditStores::METRICS);
+        $driver = $stores->driver(AuditStores::PROFILES);
 
-        if (! $stores->has(AuditStores::METRICS, $driver)) {
+        if (! $stores->has(AuditStores::PROFILES, $driver)) {
             $this->info("Performance monitoring has no store for the [{$driver}] driver; nothing to prune.");
 
             return self::SUCCESS;

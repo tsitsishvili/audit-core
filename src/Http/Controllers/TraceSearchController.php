@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Response;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
 use Tsitsishvili\ElasticAudit\Dashboard\TraceLookup;
@@ -23,7 +24,10 @@ final class TraceSearchController
         $id  = is_string($raw) ? trim($raw) : '';
 
         if ($id === '') {
-            return redirect()->route('elastic-audit-metrics.overview');
+            // Without APM there is no overview page to return to.
+            return Route::has('elastic-audit-metrics.overview')
+                ? redirect()->route('elastic-audit-metrics.overview')
+                : redirect()->back();
         }
 
         if (($traceId = TraceLookup::traceId($id)) !== null) {

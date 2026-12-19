@@ -76,7 +76,9 @@
         $profiledMax = (float) ($profiled->map(fn ($i) => (float) data_get($i, 'duration_ms', 0))->max() ?: 1);
     @endphp
 
-    <a href="{{ route('elastic-audit-metrics.transactions', [], false) }}" class="ea-focus text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">← Transactions</a>
+    @if (\Illuminate\Support\Facades\Route::has('elastic-audit-metrics.transactions'))
+        <a href="{{ route('elastic-audit-metrics.transactions', [], false) }}" class="ea-focus text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">← Transactions</a>
+    @endif
 
     <div class="my-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div class="min-w-0">
@@ -95,6 +97,9 @@
     @if ($auditHidden)
         <div class="mb-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200">Some audit data in this trace is hidden because you don't have access to its dashboard.</div>
     @endif
+    @unless ($apm)
+        <div class="mb-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"><span class="font-semibold">Performance data:</span> Application performance monitoring is not available, so this trace shows HTTP logs and activity events only.</div>
+    @endunless
     @foreach ($sourceErrors as $source => $message)
         <div class="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200"><span class="font-semibold">{{ $sourceLabels[$source] }}:</span> {{ $message }}</div>
     @endforeach

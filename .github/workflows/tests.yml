@@ -1,0 +1,129 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, v1.x]
+    tags: ['v*']
+  pull_request:
+    branches: [main, v1.x]
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Static analysis and formatting
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, json
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
+
+      - name: Run static analysis
+        run: composer analyse
+
+      - name: Check PHP formatting
+        run: composer format:test
+
+  tests:
+    name: PHP ${{ matrix.php }} - ${{ matrix.dependencies }} deps
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # composer update resolves Laravel/Elasticsearch within the constraints
+        # in composer.json for each PHP version. "lowest" pins the declared
+        # floor so the minimum supported versions stay verified.
+        php: ['8.2', '8.3', '8.4', '8.5']
+        dependencies: [highest, lowest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, json
+          coverage: none
+          tools: composer:v2
+
+      - name: Validate composer.json
+        # composer.lock is not committed for a library, so skip the lock check.
+        run: composer validate --strict --no-check-publish --no-check-lock
+
+      - name: Install dependencies
+        uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
+        with:
+          dependency-versions: ${{ matrix.dependencies }}
+
+      - name: Verify PSR-4 autoloading
+        run: composer dump-autoload --optimize --strict-psr --no-interaction
+
+      - name: Lint PHP sources
+        run: find src tests -name '*.php' -not -name '*.blade.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Run tests
+        run: composer test
+
+  security-audit:
+    name: Runtime dependency audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, json
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
+
+      - name: Audit runtime dependencies
+        run: composer audit --no-dev --no-interaction
+
+  dashboard-assets:
+    name: Dashboard asset build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Verify generated assets
+        run: |
+          npm run build
+          git diff --exit-code -- public/vendor/elastic-audit

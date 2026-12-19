@@ -15,8 +15,8 @@ activity logs are independent subsystems with separate configuration, queues, st
   subsystem that already holds logs unless asked: records are not moved between stores.
 - On the database driver, publish the migrations once (`--tag=elastic-audit-database`), run `php artisan migrate`, and
   schedule `http-logs:prune` and `activity-logs:prune` daily: a database has no lifecycle policy.
-- Metrics, profiles and the trace page need the Elasticsearch package (`tsitsishvili/elastic-audit` or
-  `tsitsishvili/audit-elasticsearch`), whichever driver the logs use.
+- Metrics, profiles and the trace page need the Elasticsearch package (`tsitsishvili/elastic-audit`),
+  whichever driver the logs use.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent setup and single-request verbs remain available. Do not
   use Laravel `pool()` / `batch()` for audited calls because they create separate requests without this middleware.
@@ -71,7 +71,7 @@ activity logs are independent subsystems with separate configuration, queues, st
   never enable `include_http_bodies` without being asked. Its tools work with every driver; `explain_trace` includes
   spans only when metrics are on. Its route logs people in through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else
   the app's `api` guard, else `sanctum`); keep an auth middleware on it, and name only guards that `config/auth.php`
-  defines. See https://github.com/tsitsishvili/elastic-audit/blob/main/MCP.md.
+  defines. See https://github.com/tsitsishvili/audit-core/blob/main/MCP.md.
 - Finite `retentionDays` values must be `1`–`32767`; use `retainForever: true` for a permanent event and never pass both.
   Permanent documents are ignored by prune commands, but permanent storage on Elasticsearch also requires
   `log_elasticsearch.lifecycle.delete_enabled=false` because ILM deletes whole indexes independently.

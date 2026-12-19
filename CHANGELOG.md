@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to this package are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.1.0] - Unreleased
+
+### Added
+
+- The APM data objects and their records (`MetricData`, `ProfileData` and the stored layout) now live in core, so a
+  storage driver implements them without owning their shape.
+- A test kit under `Tsitsishvili\ElasticAudit\Testing`: a Testbench `TestCase` that registers the core provider and a
+  driver's providers, in-memory HTTP and activity log stores, a log data factory, fixtures, and the
+  `HttpLogStoreContractTest` and `ActivityLogStoreContractTest` suites that every driver extends.
+- CI, contribution and security documents, and the HTTP, activity and MCP guides now live in this repository.
+
+### Changed
+
+- The error shown when `elastic-audit:install` is run with `--metrics` or `--profiles` and no Elasticsearch driver is
+  installed now names `tsitsishvili/elastic-audit`.
+
+### Fixed
+
+- The MCP route no longer fails with `Auth guard [api] is not defined.` in applications without an `api` guard. It
+  authenticates through the guard named by the MCP configuration, and rejects a request with an error that says so when
+  none is defined.

@@ -2,8 +2,8 @@
 
 Guidance for AI coding agents integrating Elastic Audit into a **consuming Laravel application**. This file ships
 inside the Composer distribution, so it is readable without any extra tooling at
-`vendor/tsitsishvili/elastic-audit/AGENTS.md`, or at `vendor/tsitsishvili/audit-core/AGENTS.md` when the application
-installs the split packages (`tsitsishvili/audit-database` or `tsitsishvili/audit-elasticsearch`).
+`vendor/tsitsishvili/audit-core/AGENTS.md`. `tsitsishvili/audit-core` is the core of Elastic Audit; the application
+installs it with a storage driver, `tsitsishvili/elastic-audit` (Elasticsearch) or `tsitsishvili/audit-database`.
 
 If the application uses [Laravel Boost](https://laravel.com/docs/boost), the same guidance is delivered automatically —
 see [With Laravel Boost](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md#with-laravel-boost). This
@@ -22,9 +22,8 @@ need Elasticsearch:
 | Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | Elasticsearch only                      |
 
 The Elasticsearch driver uses the connection in `config/log_elasticsearch.php`; the database driver uses the connection
-and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` contains both drivers;
-`tsitsishvili/audit-elasticsearch` and `tsitsishvili/audit-database` contain one each, on top of
-`tsitsishvili/audit-core`. Enable only the subsystem the task needs.
+and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` is the Elasticsearch driver and
+`tsitsishvili/audit-database` the database driver; each builds on `tsitsishvili/audit-core`. Enable only the subsystem the task needs.
 
 ## Rules
 
@@ -44,8 +43,8 @@ and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` con
 - On the database driver, publish the migrations once (`--tag=elastic-audit-database`) and run `php artisan migrate`;
   publishing them again adds duplicate migration files. **Schedule `http-logs:prune` and `activity-logs:prune` daily on
   the database driver:** a database has no lifecycle policy, so nothing else deletes expired rows.
-- **Metrics, profiles and the trace page need the Elasticsearch package** (`tsitsishvili/elastic-audit` or
-  `tsitsishvili/audit-elasticsearch`), whichever driver the logs use. A database-only install has none of them; find
+- **Metrics, profiles and the trace page need the Elasticsearch package** (`tsitsishvili/elastic-audit`),
+  whichever driver the logs use. A database-only install has none of them; find
   related rows there with the `request_id` and `trace_id` filters.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent configuration and single-request verbs stay available.
@@ -102,7 +101,7 @@ and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` con
   never enable `include_http_bodies` without being asked. Its tools work with every driver; `explain_trace` includes
   spans only when metrics are on. Its route logs people in through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else
   the app's `api` guard, else `sanctum`); keep an auth middleware on it, and name only guards that `config/auth.php`
-  defines. See [MCP.md](https://github.com/tsitsishvili/elastic-audit/blob/main/MCP.md).
+  defines. See [MCP.md](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md).
 - After infrastructure or config changes, run `php artisan elastic-audit:health`. It checks the configured driver of
   each subsystem: the Elasticsearch connection, aliases and mappings, or the database connection, tables and columns.
   Add `--json` for deployment automation. Use `--all` only when aliases or tables for disabled subsystems have also
@@ -230,9 +229,9 @@ are enabled. Configure dashboard authorization with `Dashboard::auth(...)` befor
 
 These guides live in the main repository:
 
-- [Audit Logs Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/AUDIT_LOGS.md) — configuration
+- [Audit Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md) — configuration
   reference, database storage, redaction, sampling, dashboards, troubleshooting.
-- [Activity Logs Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/ACTIVITY_LOGS.md) — activity config,
+- [Activity Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/ACTIVITY_LOGS.md) — activity config,
   manual logging, the `ActivityLoggable` trait, dashboard.
 - [README](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md) — storage drivers, quick start and
   requirements.

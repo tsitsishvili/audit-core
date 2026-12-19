@@ -136,7 +136,7 @@ class InstallCommand extends Command
         $offered            = $this->offeredFeatures($installers);
 
         if (array_filter(self::ELASTICSEARCH_FEATURES, fn (string $feature): bool => (bool) $this->option($feature) && ! in_array($feature, $offered, true)) !== []) {
-            $this->error('Performance and PHP profiles are stored only in Elasticsearch. Install it with composer require tsitsishvili/audit-elasticsearch, or leave out --metrics and --profiles.');
+            $this->error('Performance and PHP profiles are stored only in Elasticsearch. Install it with composer require tsitsishvili/elastic-audit, or leave out --metrics and --profiles.');
 
             return self::FAILURE;
         }

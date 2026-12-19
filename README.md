@@ -1,23 +1,20 @@
 # Elastic Audit core
 
-`tsitsishvili/audit-core` is the core of [Elastic Audit](https://github.com/tsitsishvili/elastic-audit): HTTP and
+`tsitsishvili/audit-core` is the core of Elastic Audit: HTTP and
 activity audit logging for Laravel with redaction, queued writes, dashboards and an optional MCP server. It does not
 store anything itself. Records go to a storage driver, so install one next to it:
 
-- [`tsitsishvili/audit-elasticsearch`](https://github.com/tsitsishvili/audit-elasticsearch) for Elasticsearch
+- [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit) for Elasticsearch
 - [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database) for MySQL, MariaDB, PostgreSQL or SQLite
-
-This repository is a read-only split of the `packages/core` folder of the main repository. Send issues and pull requests
-to [tsitsishvili/elastic-audit](https://github.com/tsitsishvili/elastic-audit).
 
 ## Install
 
 ```bash
-composer require tsitsishvili/audit-core tsitsishvili/audit-database
-# or: composer require tsitsishvili/audit-core tsitsishvili/audit-elasticsearch
+composer require tsitsishvili/audit-database
+# or: composer require tsitsishvili/elastic-audit
 ```
 
-To get everything in one package, require `tsitsishvili/elastic-audit` instead.
+Each driver requires `tsitsishvili/audit-core`, so requiring the driver installs the core.
 
 ## Configuration
 
@@ -50,8 +47,11 @@ limits, redaction); see them for the full list.
 
 ## More
 
-The README, the guides for HTTP and activity logs, the MCP guide and the upgrade notes live in the
-[main repository](https://github.com/tsitsishvili/elastic-audit#readme).
+- [Audit Logs](AUDIT_LOGS.md) and [Activity Logs](ACTIVITY_LOGS.md): the guides for HTTP and activity logs
+- [MCP](MCP.md): the read-only MCP server
+- [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md)
+- [Elastic Audit](https://github.com/tsitsishvili/elastic-audit#readme): the Elasticsearch driver, performance
+  metrics and the upgrade notes
 
 ## License
 

@@ -9,6 +9,8 @@ use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\AuditSource;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ExecutionOrigin;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\MetricData;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\ProfileData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
 use Tsitsishvili\ElasticAudit\Enums\HttpDirection;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
@@ -86,6 +88,59 @@ final class LogDataFactory
             'spanId'        => '00f067aa0ba902b7',
             'traceParent'   => '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
             'source'        => self::source(),
+        ], $overrides));
+    }
+
+    /**
+     * A transaction by default; pass `kind` => MetricData::KIND_SPAN (and a `parentSpanId`) for a span.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    public static function metric(array $overrides = []): MetricData
+    {
+        return new MetricData(...array_merge([
+            'eventId'       => (string) Str::ulid(),
+            'timestamp'     => self::TIMESTAMP,
+            'traceId'       => '4bf92f3577b34da6a3ce929d0e0e4736',
+            'spanId'        => '00f067aa0ba902b7',
+            'parentSpanId'  => null,
+            'transactionId' => '00f067aa0ba902b7',
+            'kind'          => MetricData::KIND_TRANSACTION,
+            'type'          => MetricData::TYPE_HTTP_SERVER,
+            'name'          => 'GET orders.index',
+            'outcome'       => MetricData::OUTCOME_SUCCESS,
+            'durationMs'    => 120.0,
+            'sampled'       => true,
+            'spanCount'     => 0,
+            'profileId'     => null,
+            'retentionDays' => 30,
+            'source'        => self::source(),
+        ], $overrides));
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    public static function profile(array $overrides = []): ProfileData
+    {
+        return new ProfileData(...array_merge([
+            'profileId'       => (string) Str::ulid(),
+            'timestamp'       => self::TIMESTAMP,
+            'traceId'         => '4bf92f3577b34da6a3ce929d0e0e4736',
+            'transactionId'   => '00f067aa0ba902b7',
+            'transactionName' => 'GET orders.index',
+            'transactionType' => MetricData::TYPE_HTTP_SERVER,
+            'durationMs'      => 120.0,
+            'driver'          => 'excimer',
+            'mode'            => 'sampling',
+            'format'          => 'speedscope',
+            'sampleRateHz'    => 99.0,
+            'sampleCount'     => 2,
+            'truncated'       => false,
+            'payload'         => ['profiles' => []],
+            'hotFrames'       => [['function' => 'App\\Orders::index', 'file' => 'app/Orders.php', 'line' => 12, 'self_samples' => 2, 'total_samples' => 2]],
+            'retentionDays'   => 7,
+            'source'          => self::source(),
         ], $overrides));
     }
 

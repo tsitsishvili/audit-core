@@ -25,6 +25,8 @@ use Tsitsishvili\ElasticAudit\Console\PruneActivityLogCommand;
 use Tsitsishvili\ElasticAudit\Console\PruneHttpLogCommand;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ProfileStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAssets;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactionRules;
 use Tsitsishvili\ElasticAudit\Http\Controllers\DashboardAssetController;
@@ -166,6 +168,8 @@ class ElasticAuditServiceProvider extends ServiceProvider
 
         $this->app->bind(HttpLogStore::class, fn (Application $app): HttpLogStore => $app->make(AuditStores::class)->http());
         $this->app->bind(ActivityLogStore::class, fn (Application $app): ActivityLogStore => $app->make(AuditStores::class)->activity());
+        $this->app->bind(MetricsStore::class, fn (Application $app): MetricsStore => $app->make(AuditStores::class)->metrics());
+        $this->app->bind(ProfileStore::class, fn (Application $app): ProfileStore => $app->make(AuditStores::class)->profiles());
     }
 
     /**

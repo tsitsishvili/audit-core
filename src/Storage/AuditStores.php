@@ -8,6 +8,8 @@ use Closure;
 use Illuminate\Contracts\Container\Container;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
+use Tsitsishvili\ElasticAudit\Contracts\Storage\ProfileStore;
 
 final class AuditStores
 {
@@ -15,13 +17,18 @@ final class AuditStores
 
     public const ACTIVITY = 'activity_logs';
 
-    /** @var array<string, array<string, Closure(Container): (HttpLogStore|ActivityLogStore)>> */
+    public const METRICS = 'elastic_audit_metrics';
+
+    /** Profiles are stored by the metrics driver, so they read the metrics driver setting. */
+    public const PROFILES = 'elastic_audit_profiles';
+
+    /** @var array<string, array<string, Closure(Container): (HttpLogStore|ActivityLogStore|MetricsStore|ProfileStore)>> */
     private array $factories = [];
 
     public function __construct(private readonly Container $container) {}
 
     /**
-     * @param  Closure(Container): (HttpLogStore|ActivityLogStore)  $factory
+     * @param  Closure(Container): (HttpLogStore|ActivityLogStore|MetricsStore|ProfileStore)  $factory
      */
     public function extend(string $subsystem, string $driver, Closure $factory): void
     {
@@ -30,7 +37,9 @@ final class AuditStores
 
     public function driver(string $subsystem): string
     {
-        return (string) ($this->container->make('config')->get("{$subsystem}.driver") ?: 'elasticsearch');
+        $key = $subsystem === self::PROFILES ? self::METRICS : $subsystem;
+
+        return (string) ($this->container->make('config')->get("{$key}.driver") ?: 'elasticsearch');
     }
 
     public function has(string $subsystem, string $driver): bool
@@ -58,7 +67,19 @@ final class AuditStores
         return $this->resolve(self::ACTIVITY);
     }
 
-    private function resolve(string $subsystem): HttpLogStore|ActivityLogStore
+    public function metrics(): MetricsStore
+    {
+        /** @var MetricsStore */
+        return $this->resolve(self::METRICS);
+    }
+
+    public function profiles(): ProfileStore
+    {
+        /** @var ProfileStore */
+        return $this->resolve(self::PROFILES);
+    }
+
+    private function resolve(string $subsystem): HttpLogStore|ActivityLogStore|MetricsStore|ProfileStore
     {
         $driver = $this->driver($subsystem);
 

@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 
 use ReflectionClass;
+use Tsitsishvili\ElasticAudit\Console\Install\ComposerRequire;
+use Tsitsishvili\ElasticAudit\Console\Install\SecondRun;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\Contracts\HttpLogStoreContractTest;
+use Tsitsishvili\ElasticAudit\Testing\FakeComposerRequire;
+use Tsitsishvili\ElasticAudit\Testing\FakeSecondRun;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
 use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
@@ -32,5 +36,11 @@ final class TestKitTest extends TestCase
     public function test_the_kit_contract_tests_are_abstract(): void
     {
         $this->assertTrue((new ReflectionClass(HttpLogStoreContractTest::class))->isAbstract());
+    }
+
+    public function test_the_kit_never_runs_composer_or_a_second_process(): void
+    {
+        $this->assertInstanceOf(FakeComposerRequire::class, $this->app->make(ComposerRequire::class));
+        $this->assertInstanceOf(FakeSecondRun::class, $this->app->make(SecondRun::class));
     }
 }

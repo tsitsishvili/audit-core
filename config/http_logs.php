@@ -3,7 +3,7 @@
 return [
     'enabled' => env('HTTP_LOGS_ENABLED', false),
     'queue'   => env('HTTP_LOGS_QUEUE', 'default'),
-    // Storage driver for HTTP logs: 'elasticsearch' or 'database'.
+    // Storage driver for HTTP logs: 'elasticsearch', 'database' or 'file'.
     'driver' => env('HTTP_LOGS_DRIVER', 'elasticsearch'),
     'job'    => [
         'tries'         => env('HTTP_LOGS_JOB_TRIES', 3),

@@ -3,7 +3,8 @@
 Guidance for AI coding agents integrating Elastic Audit into a **consuming Laravel application**. This file ships
 inside the Composer distribution, so it is readable without any extra tooling at
 `vendor/tsitsishvili/audit-core/AGENTS.md`. `tsitsishvili/audit-core` is the core of Elastic Audit; the application
-installs it with a storage driver, `tsitsishvili/elastic-audit` (Elasticsearch) or `tsitsishvili/audit-database`.
+uses it with a storage driver, `tsitsishvili/elastic-audit` (Elasticsearch), `tsitsishvili/audit-database` or
+`tsitsishvili/audit-file`, which the installer can fetch.
 
 If the application uses [Laravel Boost](https://laravel.com/docs/boost), the same guidance is delivered automatically —
 see [With Laravel Boost](README.md#with-laravel-boost). This
@@ -11,28 +12,34 @@ file is the equivalent for applications that do not use Boost.
 
 ## What this package does
 
-Elastic Audit records third-party HTTP traffic and actor/model activity in Elasticsearch or a database. It has two
-independent audit subsystems, each with its own storage driver, plus optional application performance metrics that
-need a metrics store (today `tsitsishvili/elastic-audit`, in Elasticsearch):
+Elastic Audit records third-party HTTP traffic and actor/model activity in Elasticsearch, a database or log files. It
+has two independent audit subsystems, each with its own storage driver, plus optional application performance metrics
+that need a metrics store (today `tsitsishvili/elastic-audit`, in Elasticsearch):
 
-| Subsystem       | Entry points                                   | Config                             | Storage                                 |
-| --------------- | ---------------------------------------------- | ---------------------------------- | --------------------------------------- |
-| Audit/HTTP logs | `HttpLog` facade, HTTP middleware              | `config/http_logs.php`             | `driver`: `elasticsearch` or `database` |
-| Activity logs   | `ActivityLog` facade, `ActivityLoggable` trait | `config/activity_logs.php`         | `driver`: `elasticsearch` or `database` |
-| Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | `driver`: `elasticsearch` (only store)  |
+| Subsystem       | Entry points                                   | Config                             | Storage                                         |
+| --------------- | ---------------------------------------------- | ---------------------------------- | ----------------------------------------------- |
+| Audit/HTTP logs | `HttpLog` facade, HTTP middleware              | `config/http_logs.php`             | `driver`: `elasticsearch`, `database` or `file` |
+| Activity logs   | `ActivityLog` facade, `ActivityLoggable` trait | `config/activity_logs.php`         | `driver`: `elasticsearch`, `database` or `file` |
+| Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | `driver`: `elasticsearch` (only store)          |
 
 The Elasticsearch driver uses the connection in `config/log_elasticsearch.php`; the database driver uses the connection
-and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` is the Elasticsearch driver and
-`tsitsishvili/audit-database` the database driver; each builds on `tsitsishvili/audit-core`. Enable only the subsystem the task needs.
+and table names in `config/audit_database.php`; the file driver uses the directory in `config/audit_file.php`.
+`tsitsishvili/elastic-audit` is the Elasticsearch driver, `tsitsishvili/audit-database` the database driver and
+`tsitsishvili/audit-file` the file driver; each builds on `tsitsishvili/audit-core`. Enable only the subsystem the task
+needs.
 
 ## Rules
 
-- Set the package up with `php artisan elastic-audit:install` (`--all` or feature flags such as `--http`, with
-  `--no-interaction`, plus `--http-driver=` / `--activity-driver=` when both drivers are installed) instead of
-  publishing, migrating and creating indexes by hand.
+- Set the package up with `php artisan elastic-audit:install` instead of publishing, migrating and creating indexes by
+  hand. One non-interactive command does a whole setup, starting from `tsitsishvili/audit-core` alone:
+  `php artisan elastic-audit:install --http --http-driver=file --no-interaction`. Name features with `--all` or flags
+  such as `--http`, and storage with `--http-driver=` / `--activity-driver=`; a missing package is added with
+  `composer require`. `--all` adds no package of its own, so it fetches neither `laravel/mcp` nor a metrics package.
+  Activity logs are on by default, so give them a storage too (`--activity --activity-driver=file`) or set
+  `ACTIVITY_LOGS_ENABLED=false`.
 - Read `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`,
-  `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that exist) before changing an integration.
-  **Never edit files under `vendor/`.**
+  `config/log_elasticsearch.php`, `config/audit_database.php`, and `config/audit_file.php` (the ones that exist) before
+  changing an integration. **Never edit files under `vendor/`.**
 - Check `http_logs.driver` and `activity_logs.driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`, both `elasticsearch`
   by default) before touching storage. When choosing: use Elasticsearch for high volume and whenever metrics, profiles
   or the trace page are wanted; use the database driver when the application has no Elasticsearch cluster and a moderate

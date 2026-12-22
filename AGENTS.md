@@ -34,8 +34,9 @@ needs.
   hand. One non-interactive command does a whole setup, starting from `tsitsishvili/audit-core` alone:
   `php artisan elastic-audit:install --http --http-driver=file --no-interaction`. Name features with `--all` or flags
   such as `--http`, and storage with `--http-driver=` / `--activity-driver=`; a missing package is added with
-  `composer require`. Activity logs are on by default, so give them a storage too (`--activity
-  --activity-driver=file`) or set `ACTIVITY_LOGS_ENABLED=false`.
+  `composer require`. `--all` adds no package of its own, so it fetches neither `laravel/mcp` nor a metrics package.
+  Activity logs are on by default, so give them a storage too (`--activity --activity-driver=file`) or set
+  `ACTIVITY_LOGS_ENABLED=false`.
 - Read `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`,
   `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that exist) before changing an integration.
   **Never edit files under `vendor/`.**

@@ -81,9 +81,13 @@ These options answer without asking:
 
 | Option | What it does |
 |---|---|
-| `--http-driver=`, `--activity-driver=` | Picks `elasticsearch`, `database` or `file`, fetching it if it is missing |
+| `--http-driver=`, `--activity-driver=` | `elasticsearch`, `database` or `file` for a log set up in this run, fetched if missing |
 | `--storage=` | Installs a storage without using it in this environment; repeat it for more than one |
 | `--composer=` | Absolute path to the Composer binary to use instead of `composer` from the `PATH` |
+
+A storage given with `--storage=` is not made a log's default, although one this environment already uses stays in use.
+To use it here, name it with `--http-driver=` or `--activity-driver=`, or pick it when asked. A log feature with no
+other installed storage is left without one and listed under "What's left".
 
 A non-interactive run without a driver option keeps the driver the application already uses, when it is installed. It
 does not pick a missing storage for the logs, so on the core alone name one:
@@ -96,12 +100,13 @@ php artisan elastic-audit:install --http --activity --http-driver=file --activit
 
 | Needed for | `composer require` |
 |---|---|
-| A storage picked, or named by a driver option or `--storage=` | `tsitsishvili/elastic-audit`, `audit-database` or `audit-file` |
+| A storage picked, given with `--storage=`, or named for a chosen log | `tsitsishvili/elastic-audit`, `audit-database` or `audit-file` |
 | Performance or PHP profiles without a metrics store | `tsitsishvili/elastic-audit` |
 | MCP server without a usable `laravel/mcp` | `laravel/mcp:^1.3` |
 
-`--all` sets up what the installed packages support and fetches nothing by itself. A driver option still fetches its
-storage, and when that brings the Elasticsearch driver, `--all` sets up Performance and PHP profiles too.
+`--all` adds no package of its own. It sets up Performance and PHP profiles only with a metrics store, and switches the
+MCP server on even without a usable `laravel/mcp`, which is then listed under "What's left". A driver option still
+fetches its storage, and when that brings the Elasticsearch driver, `--all` sets up Performance and PHP profiles too.
 
 Composer is run as `composer require`, without `--with-all-dependencies`. If it fails, the installer publishes and
 writes nothing, and prints the command to run by hand. If it succeeds, the setup finishes in a second PHP process,

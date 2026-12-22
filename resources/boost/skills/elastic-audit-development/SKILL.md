@@ -29,7 +29,8 @@ surrounding request behavior or exposing sensitive data.
    ```
 
    Name features with `--all` or flags such as `--http`, and storage with `--http-driver=` / `--activity-driver=`; a
-   missing package is added with `composer require`. Activity logs are on by default, so give them a storage too
+   missing package is added with `composer require`. `--all` adds no package of its own, so it fetches neither
+   `laravel/mcp` nor a metrics package. Activity logs are on by default, so give them a storage too
    (`--activity --activity-driver=file`) or set `ACTIVITY_LOGS_ENABLED=false`.
 
 3. Inspect the classes registered under `http_logs.enums`. Use only real backed enum cases implementing the package

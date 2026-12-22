@@ -10,9 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `php artisan elastic-audit:install` works from `tsitsishvili/audit-core` alone. It runs `composer require` for the
-  storage picked or named by `--http-driver=` / `--activity-driver=`, for `tsitsishvili/elastic-audit` when Performance
-  or PHP profiles need a metrics store, and for `laravel/mcp:^1.3` when the MCP server needs it, then finishes the setup
-  in a second process. A failed `composer require` leaves the application as it was.
+  storage picked, or named for a chosen log by `--http-driver=` / `--activity-driver=`, for
+  `tsitsishvili/elastic-audit` when Performance or PHP profiles need a metrics store, and for `laravel/mcp:^1.3` when
+  the MCP server needs it, then finishes the setup in a second process. A failed `composer require` leaves the
+  application as it was.
 - A storage checklist in the installer. It offers every first-party storage, with the installed ones ticked, and more
   than one can be picked for different storage per environment.
 - Installer options `--storage=` (install a storage without using it in this environment) and `--composer=` (path to the
@@ -22,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `elastic-audit:install --metrics` and `--profiles` fetch the Elasticsearch driver instead of failing when the metrics
   driver is `elasticsearch` and it has no store.
-- An interactive run of the installer asks which storage to install when activity or HTTP logs are chosen, until all
-  three first-party storages are installed.
+- An interactive run of the installer asks which storage to install when a chosen activity or HTTP log has no driver
+  option, until all three first-party storages are installed.
 - Every run of the installer lists, under "What's left", the enabled log subsystems that nothing stores. A storage
   ticked or named with `--storage=` that this environment does not use is listed there too.
 - The installer leaves alone a log subsystem that uses a store registered by the application itself, unless its driver

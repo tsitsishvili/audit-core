@@ -15,6 +15,7 @@ use Tsitsishvili\ElasticAudit\Console\Install\StorageCatalog;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\StorageInstaller;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
+use Tsitsishvili\ElasticAudit\Storage\UnknownStoreDriver;
 use Tsitsishvili\ElasticAudit\Support\EnvironmentFile;
 
 use function Laravel\Prompts\multiselect;
@@ -187,13 +188,15 @@ class InstallCommand extends Command
         }
 
         $perDriver = $this->featuresPerDriver($drivers, $installers);
-        $values    = [];
+        // Installed for another environment: its files are published, but it is not asked for values or set up.
+        $unused = array_values(array_diff($extra, $drivers));
+        $values = [];
 
         foreach (array_keys($perDriver) as $driver) {
             $values += $installers[$driver]->environment($this);
         }
 
-        $this->publishFiles($features, array_keys($perDriver));
+        $this->publishFiles($features, [...array_keys($perDriver), ...$unused]);
         $this->writeEnvironment($features, $checklist, offered: $offered, drivers: $drivers, values: $values);
 
         $succeeded = true;
@@ -206,7 +209,7 @@ class InstallCommand extends Command
             $this->showHealth();
         }
 
-        $this->printWhatsLeft($features);
+        $this->printWhatsLeft($features, $this->unusedStorageLines($unused, $installers));
 
         return $succeeded ? self::SUCCESS : self::FAILURE;
     }
@@ -725,7 +728,7 @@ class InstallCommand extends Command
      * Publish each storage's files (tag elastic-audit-{driver}), each feature's files and the dashboard assets.
      *
      * @param  list<string>  $features
-     * @param  list<string>  $drivers  the storages the features use
+     * @param  list<string>  $drivers  the storages the features use, and those installed for another environment
      */
     private function publishFiles(array $features, array $drivers): void
     {
@@ -906,8 +909,59 @@ class InstallCommand extends Command
         }
     }
 
-    /** @param  list<string>  $features */
-    private function printWhatsLeft(array $features): void
+    /**
+     * @param  list<string>  $drivers  storages installed that nothing uses in this environment
+     * @param  array<string, StorageInstaller>  $installers
+     * @return list<string>
+     */
+    private function unusedStorageLines(array $drivers, array $installers): array
+    {
+        return array_map(
+            fn (string $driver): string => "{$this->storageLabel($driver, $installers)} is installed but not used in "
+                .'this environment: where it is wanted, set HTTP_LOGS_DRIVER or ACTIVITY_LOGS_DRIVER to '
+                ."{$driver} and run php artisan elastic-audit:install.",
+            $drivers,
+        );
+    }
+
+    /**
+     * A line for each log subsystem that is on, chosen now or enabled in config, and has no registered store. Config
+     * alone misses a feature chosen in a run that could not write .env.
+     *
+     * @param  list<string>  $features  the chosen features
+     * @return list<string>
+     */
+    private function unstoredLogLines(array $features): array
+    {
+        $stores = $this->laravel->make(AuditStores::class);
+        $lines  = [];
+
+        foreach (self::CHOSEN_STORAGE as $feature => ['subsystem' => $subsystem, 'option' => $option]) {
+            ['label' => $label, 'env' => $switch, 'switch' => $enabled] = self::FEATURES[$feature];
+            $driver                                                     = $stores->driver($subsystem);
+
+            if ((! in_array($feature, $features, true) && ! config($enabled)) || $stores->has($subsystem, $driver)) {
+                continue;
+            }
+
+            // The health report may already have put it under "What's left".
+            if (in_array('Health: '.UnknownStoreDriver::for($subsystem, $driver)->getMessage(), $this->left, true)) {
+                continue;
+            }
+
+            $lines[] = "{$label} are on but nothing stores them: the [{$driver}] storage driver is not installed. "
+                ."Run php artisan elastic-audit:install --{$feature} --{$option}=elasticsearch|database|file, "
+                ."or set {$switch}=false.";
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param  list<string>  $features
+     * @param  list<string>  $unused  the lines for storages installed but not used
+     */
+    private function printWhatsLeft(array $features, array $unused): void
     {
         $queues = array_unique(array_map(
             fn (string $feature): string => (string) config(self::FEATURES[$feature]['queue']),
@@ -916,6 +970,8 @@ class InstallCommand extends Command
 
         $lines = [
             ...$this->left,
+            ...$this->unstoredLogLines($features),
+            ...$unused,
             ...($queues === [] ? [] : ['Start a queue worker: php artisan queue:work --queue='.implode(',', $queues).'. See AUDIT_LOGS.md#queues']),
             ...array_values(array_intersect_key(self::NEXT_STEPS, array_flip($features))),
         ];

@@ -480,7 +480,7 @@ class InstallCommand extends Command
     /**
      * The driver of each chosen feature that stores data, in table order. Metrics and profiles use the metrics driver; the
      * logs use their --*-driver option, else the answer to the storage question, else the default. A log feature with
-     * no option and no available storage has no driver.
+     * no option has no driver when no storage is available or when it already uses a store of the application's own.
      *
      * @param  list<string>  $features
      * @param  list<string>  $storages  the available drivers
@@ -509,7 +509,8 @@ class InstallCommand extends Command
     /**
      * The option, else the answer to the question (asked only when the run is interactive and more than one storage is
      * available), else the default: the configured driver when it is available (so a re-run keeps the storage), else
-     * Elasticsearch, else the first installed storage, else the first ticked one; null when none is available.
+     * Elasticsearch, else the first installed storage, else the first ticked one. Null when none is available, and when
+     * the configured driver has a store but no installer: a store of the application's own is left alone.
      *
      * @param  array{subsystem: string, option: string, question: string, env: string, config: string}  $storage
      * @param  list<string>  $storages  the available drivers
@@ -521,12 +522,15 @@ class InstallCommand extends Command
             return (string) $this->option($storage['option']);
         }
 
-        if ($storages === []) {
+        $stores     = $this->laravel->make(AuditStores::class);
+        $configured = $stores->driver($storage['subsystem']);
+        $ownStore   = $stores->has($storage['subsystem'], $configured) && ! isset($installers[$configured]);
+
+        if ($storages === [] || $ownStore) {
             return null;
         }
 
-        $configured = (string) config($storage['config']);
-        $default    = match (true) {
+        $default = match (true) {
             in_array($configured, $storages, true)         => $configured,
             in_array(self::ELASTICSEARCH, $storages, true) => self::ELASTICSEARCH,
             default                                        => $this->installedDrivers($installers)[0] ?? $storages[0],
@@ -600,11 +604,7 @@ class InstallCommand extends Command
         $mcpNamed = in_array('mcp', $named, true) && $this->option('after-fetch') === null;
 
         return RequiredPackages::for(
-            storages: [
-                ...array_values(array_intersect_key($drivers, self::CHOSEN_STORAGE)),
-                ...$extraStorages,
-                ...($storeMissing ? [self::ELASTICSEARCH] : []),
-            ],
+            storages: [...array_values(array_intersect_key($drivers, self::CHOSEN_STORAGE)), ...$extraStorages],
             installed: $this->installedDrivers($installers),
             metricsStoreMissing: $storeMissing,
             mcpMissing: $mcpNamed && ! ElasticAuditMcp::laravelMcpSupported(),

@@ -6,6 +6,7 @@ namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 use Tsitsishvili\ElasticAudit\Tests\Feature\Concerns\InstallSandbox;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\StandInInstaller;
@@ -163,7 +164,7 @@ class InstallCommandChecklistTest extends TestCase
             ->expectsChoice(self::STORAGE, ['file'], self::TABLE)
             ->assertExitCode(0);
 
-        $this->assertSame([[['tsitsishvili/elastic-audit', 'tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+        $this->assertSame([[['tsitsishvili/audit-file', 'tsitsishvili/elastic-audit'], 'global']], $this->composer()->runs);
         $this->assertSame(
             [[['--http', '--metrics', '--http-driver=file', '--after-fetch=checklist'], true]],
             $this->secondRun()->runs,
@@ -207,5 +208,38 @@ class InstallCommandChecklistTest extends TestCase
 
         $this->assertSame([['activity']], $file->setUps);
         $this->assertSame([], $database->setUps);
+    }
+
+    public function test_an_applications_own_store_is_left_alone(): void
+    {
+        $this->skipWithoutEnvWriter();
+        [$elasticsearch] = $this->useInstallers(new StandInInstaller('elasticsearch', 'Elasticsearch'));
+        $this->useOwnHttpStore();
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-interaction' => true])->assertSuccessful();
+
+        $this->assertSame([], $elasticsearch->setUps);
+        $this->assertArrayNotHasKey('HTTP_LOGS_DRIVER', $this->env('.env'));
+        $this->assertSame('true', $this->env('.env')['HTTP_LOGS_ENABLED']);
+    }
+
+    public function test_a_driver_option_moves_an_applications_own_store(): void
+    {
+        $this->skipWithoutEnvWriter();
+        [$elasticsearch] = $this->useInstallers(new StandInInstaller('elasticsearch', 'Elasticsearch'));
+        $this->useOwnHttpStore();
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'elasticsearch', '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertSame([['http']], $elasticsearch->setUps);
+        $this->assertSame('elasticsearch', $this->env('.env')['HTTP_LOGS_DRIVER']);
+    }
+
+    /** Store HTTP logs in a store of the application's own: registered, with no storage installer. */
+    private function useOwnHttpStore(): void
+    {
+        config(['http_logs.driver' => 'custom']);
+        $this->app->make(AuditStores::class)->extend(AuditStores::HTTP, 'custom', static fn (): InMemoryHttpLogStore => new InMemoryHttpLogStore);
     }
 }

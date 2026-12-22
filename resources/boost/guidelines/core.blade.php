@@ -4,15 +4,16 @@ Elastic Audit records third-party HTTP traffic and actor/model activity in Elast
 activity logs are independent subsystems with separate configuration, queues, storage drivers, and dashboards.
 
 - Set the package up with `php artisan elastic-audit:install` (`--all` or feature flags such as `--http`, with
-  `--no-interaction`, plus `--http-driver=` / `--activity-driver=` when both drivers are installed).
+  `--no-interaction`, plus `--http-driver=` / `--activity-driver=` when more than one driver is installed).
 - Inspect `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`,
   `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that exist) before changing an integration.
   Never edit the package files under `vendor/`.
-- Each subsystem's `driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`) is `elasticsearch` (default) or `database`.
-  Choose Elasticsearch for high volume and whenever metrics, profiles or the trace page are wanted; choose the database
-  driver when there is no Elasticsearch cluster and volume is moderate, with `AUDIT_DB_CONNECTION` naming a dedicated
-  connection so audit writes never share the application's transactions or load. Never change the driver of a
-  subsystem that already holds logs unless asked: records are not moved between stores.
+- Each subsystem's `driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`) is `elasticsearch` (default), `database` or
+  `file`. Choose Elasticsearch for high volume and whenever metrics, profiles or the trace page are wanted; choose the
+  database driver when there is no Elasticsearch cluster and volume is moderate, with `AUDIT_DB_CONNECTION` naming a
+  dedicated connection so audit writes never share the application's transactions or load; choose the file driver
+  (`tsitsishvili/audit-file`) only for a small application on one server. Never change the driver of a subsystem that
+  already holds logs unless asked: records are not moved between stores.
 - On the database driver, publish the migrations once (`--tag=elastic-audit-database`), run `php artisan migrate`, and
   schedule `http-logs:prune` and `activity-logs:prune` daily: a database has no lifecycle policy.
 - Metrics, profiles and the trace page need a metrics store; the Elasticsearch package (`tsitsishvili/elastic-audit`) is

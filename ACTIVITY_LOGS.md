@@ -67,7 +67,7 @@ php artisan vendor:publish --tag=elastic-audit
 return [
     'enabled'           => env('ACTIVITY_LOGS_ENABLED', true),
     'queue'             => env('ACTIVITY_LOGS_QUEUE', 'default'),
-    // 'elasticsearch' or 'database'
+    // 'elasticsearch', 'database' or 'file'
     'driver'            => env('ACTIVITY_LOGS_DRIVER', 'elasticsearch'),
     'job'               => [
         'tries'         => env('ACTIVITY_LOGS_JOB_TRIES', 3),
@@ -119,7 +119,7 @@ Relevant environment variables:
 | Variable                          | Default         | Purpose                                                                                           |
 |-----------------------------------|-----------------|---------------------------------------------------------------------------------------------------|
 | `ACTIVITY_LOGS_ENABLED`           | `true`          | Master on/off switch for capture                                                                  |
-| `ACTIVITY_LOGS_DRIVER`            | `elasticsearch` | Storage driver: `elasticsearch` or `database`                                                     |
+| `ACTIVITY_LOGS_DRIVER`            | `elasticsearch` | Storage driver: `elasticsearch`, `database` or `file`                                             |
 | `ACTIVITY_LOGS_QUEUE`             | `default`       | Queue the indexing job is dispatched to                                                           |
 | `ACTIVITY_LOGS_JOB_TRIES`         | `3`             | Attempts for each queued activity log job                                                         |
 | `ACTIVITY_LOGS_JOB_BACKOFF`       | `10,30,120`     | Comma-separated retry backoff seconds for activity log jobs                                       |

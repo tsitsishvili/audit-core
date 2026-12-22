@@ -15,20 +15,22 @@ Elastic Audit records third-party HTTP traffic and actor/model activity in Elast
 independent audit subsystems, each with its own storage driver, plus optional application performance metrics that
 need a metrics store (today `tsitsishvili/elastic-audit`, in Elasticsearch):
 
-| Subsystem       | Entry points                                   | Config                             | Storage                                 |
-| --------------- | ---------------------------------------------- | ---------------------------------- | --------------------------------------- |
-| Audit/HTTP logs | `HttpLog` facade, HTTP middleware              | `config/http_logs.php`             | `driver`: `elasticsearch` or `database` |
-| Activity logs   | `ActivityLog` facade, `ActivityLoggable` trait | `config/activity_logs.php`         | `driver`: `elasticsearch` or `database` |
-| Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | `driver`: `elasticsearch` (only store)  |
+| Subsystem       | Entry points                                   | Config                             | Storage                                         |
+| --------------- | ---------------------------------------------- | ---------------------------------- | ----------------------------------------------- |
+| Audit/HTTP logs | `HttpLog` facade, HTTP middleware              | `config/http_logs.php`             | `driver`: `elasticsearch`, `database` or `file` |
+| Activity logs   | `ActivityLog` facade, `ActivityLoggable` trait | `config/activity_logs.php`         | `driver`: `elasticsearch`, `database` or `file` |
+| Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | `driver`: `elasticsearch` (only store)          |
 
 The Elasticsearch driver uses the connection in `config/log_elasticsearch.php`; the database driver uses the connection
-and table names in `config/audit_database.php`. `tsitsishvili/elastic-audit` is the Elasticsearch driver and
-`tsitsishvili/audit-database` the database driver; each builds on `tsitsishvili/audit-core`. Enable only the subsystem the task needs.
+and table names in `config/audit_database.php`; the file driver uses the directory in `config/audit_file.php`.
+`tsitsishvili/elastic-audit` is the Elasticsearch driver, `tsitsishvili/audit-database` the database driver and
+`tsitsishvili/audit-file` the file driver; each builds on `tsitsishvili/audit-core`. Enable only the subsystem the task
+needs.
 
 ## Rules
 
 - Set the package up with `php artisan elastic-audit:install` (`--all` or feature flags such as `--http`, with
-  `--no-interaction`, plus `--http-driver=` / `--activity-driver=` when both drivers are installed) instead of
+  `--no-interaction`, plus `--http-driver=` / `--activity-driver=` when more than one driver is installed) instead of
   publishing, migrating and creating indexes by hand.
 - Read `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`,
   `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that exist) before changing an integration.

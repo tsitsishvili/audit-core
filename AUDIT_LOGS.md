@@ -94,10 +94,11 @@ Install the core with the storage driver you use:
 ```bash
 composer require tsitsishvili/elastic-audit   # Elasticsearch driver and performance monitoring
 composer require tsitsishvili/audit-database  # database driver, without the Elasticsearch client
+composer require tsitsishvili/audit-file      # file driver: daily JSON Lines files, for a small app on one server
 ```
 
-Both drivers require `tsitsishvili/audit-core`, so it is installed with either of them. Install both drivers
-to keep one subsystem on Elasticsearch and another on the database.
+Every driver requires `tsitsishvili/audit-core`, so it is installed with any of them. Install more than one to keep
+subsystems on different storage, or to use a different driver in each environment.
 
 Laravel auto-discovers the package service providers. `php artisan elastic-audit:install` sets up the chosen features
 and storage; see the [README](README.md#installer).
@@ -192,7 +193,7 @@ AUDIT_DB_CONNECTION=audit
 | `APP_NAME`                                  | Application identity indexed on both HTTP and activity documents. Keep it stable and unique when aliases are shared.               |
 | `APP_ENV`                                   | Deployment environment indexed with the application identity.                                                                      |
 | `HTTP_LOGS_ENABLED`                         | Set to `true` to enable logging.                                                                                                   |
-| `HTTP_LOGS_DRIVER`                          | Storage driver for HTTP logs: `elasticsearch` (default) or `database`. See [Database Storage](#database-storage).                 |
+| `HTTP_LOGS_DRIVER`                          | Storage driver for HTTP logs: `elasticsearch` (default), `database` or `file`. See [Database Storage](#database-storage).         |
 | `HTTP_LOGS_QUEUE`                           | Queue name for log jobs.                                                                                                           |
 | `HTTP_LOGS_JOB_TRIES`                       | Attempts for each queued HTTP log job.                                                                                             |
 | `HTTP_LOGS_JOB_BACKOFF`                     | Comma-separated retry backoff seconds for HTTP log jobs.                                                                           |
@@ -243,7 +244,7 @@ does not add a separate source configuration file.
 | Key                         | Default                    | Description                                                                                                                                                                             |
 |-----------------------------|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `enabled`                   | `false`                    | Enables or disables third-party HTTP logging. When disabled, no log jobs are dispatched.                                                                                                |
-| `driver`                    | `elasticsearch`            | Storage driver: `elasticsearch` or `database`. Controlled by `HTTP_LOGS_DRIVER`. A driver no installed package provides fails the log jobs and the health command.                       |
+| `driver`                    | `elasticsearch`            | Storage driver: `elasticsearch`, `database` or `file`. Controlled by `HTTP_LOGS_DRIVER`. A driver no installed package provides fails the log jobs and the health command.               |
 | `queue`                     | `default`                  | Queue name used by `LogHttpRequestJob`.                                                                                                                                                 |
 | `job.tries`                 | `3`                        | Attempts for single and batch HTTP log jobs.                                                                                                                                            |
 | `job.backoff`               | `[10, 30, 120]`            | Retry backoff seconds for single and batch HTTP log jobs.                                                                                                                               |

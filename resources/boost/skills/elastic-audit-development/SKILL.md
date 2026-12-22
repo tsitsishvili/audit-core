@@ -21,15 +21,16 @@ surrounding request behavior or exposing sensitive data.
    ```
 
    `php artisan elastic-audit:install` (with `--no-interaction` and feature flags such as `--http`, plus
-   `--http-driver=` / `--activity-driver=` when both drivers are installed) also writes `.env` and sets up storage.
+   `--http-driver=` / `--activity-driver=` when more than one driver is installed) also writes `.env` and sets up
+   storage.
 
 3. Inspect the classes registered under `http_logs.enums`. Use only real backed enum cases implementing the package
    contracts; never guess provider, event-type, or entity-type cases.
 4. Decide whether the task concerns third-party HTTP traffic, actor/model activity, or both. Do not enable or configure
    an unrelated subsystem.
 5. Check each subsystem's storage driver: `http_logs.driver` and `activity_logs.driver` (`HTTP_LOGS_DRIVER`,
-   `ACTIVITY_LOGS_DRIVER`), `elasticsearch` by default or `database`. Never change the driver of a subsystem that
-   already holds logs unless asked: records are not moved between stores.
+   `ACTIVITY_LOGS_DRIVER`), `elasticsearch` by default, `database` or `file`. Never change the driver of a subsystem
+   that already holds logs unless asked: records are not moved between stores.
 6. When applications share aliases, confirm each one has a stable, unique `APP_NAME`. Source identity and execution
    origin are indexed and snapshotted before queue dispatch.
 7. Read `vendor/tsitsishvili/audit-core/AUDIT_LOGS.md`, `ACTIVITY_LOGS.md` or `MCP.md` when the task needs details

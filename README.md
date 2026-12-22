@@ -6,12 +6,14 @@ store anything itself. Records go to a storage driver, so install one next to it
 
 - [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit) for Elasticsearch
 - [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database) for MySQL, MariaDB, PostgreSQL or SQLite
+- [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file) for daily JSON Lines files on one server
 
 ## Install
 
 ```bash
 composer require tsitsishvili/audit-database
 # or: composer require tsitsishvili/elastic-audit
+# or: composer require tsitsishvili/audit-file
 ```
 
 Each driver requires `tsitsishvili/audit-core`, so requiring the driver installs the core.
@@ -42,8 +44,10 @@ php artisan vendor:publish --tag=elastic-audit-mcp        # config/elastic_audit
 | `ELASTIC_AUDIT_DASHBOARD_PREFIX` | `*.dashboard.prefix` | `logger` |
 | `ELASTIC_AUDIT_MCP_ENABLED` | `elastic_audit_mcp.enabled` | `false` |
 
-The driver is one of `elasticsearch` or `database`, chosen per subsystem. The files hold more keys (job retries, body
-limits, redaction); see them for the full list.
+The driver is one of `elasticsearch`, `database` or `file`, chosen per subsystem. It is set in `.env`, so environments
+can differ (log files locally and Elasticsearch in production, for example), as long as the package of the driver an
+environment names is installed there. The config files hold more keys (job retries, body limits, redaction); see them
+for the full list.
 
 ## Installer
 
@@ -56,9 +60,9 @@ php artisan elastic-audit:install
 The installer shows a checklist of features (activity logs, HTTP logs, metrics, profiles, MCP), pre-ticked with what is
 already on. Metrics and profiles are offered only when the Elasticsearch driver (`tsitsishvili/elastic-audit`) is
 installed. Skip the checklist with `--all` or `--activity`, `--http`, `--metrics`, `--profiles`, `--mcp`; a
-non-interactive run needs one of them. When both drivers are installed, it asks where HTTP logs and where activity logs
-should be stored. `--http-driver=` and `--activity-driver=` (`elasticsearch` or `database`) answer without asking, and
-a non-interactive re-run keeps the driver the application already uses.
+non-interactive run needs one of them. When more than one driver is installed, it asks where HTTP logs and where
+activity logs should be stored. `--http-driver=` and `--activity-driver=` (`elasticsearch`, `database` or `file`)
+answer without asking, and a non-interactive re-run keeps the driver the application already uses.
 
 It publishes the config files and enum stubs and writes `.env` and `.env.example`, including `HTTP_LOGS_DRIVER` and
 `ACTIVITY_LOGS_DRIVER`. Then each driver in use sets up its storage:
@@ -68,6 +72,8 @@ It publishes the config files and enum stubs and writes `.env` and `.env.example
 - **Database:** it publishes `config/audit_database.php` and the migrations, and asks before running
   `php artisan migrate`. A non-interactive run lists the command instead. It does not set `AUDIT_DB_CONNECTION` or
   schedule pruning; see the [`audit-database` README](https://github.com/tsitsishvili/audit-database#readme).
+- **Log files:** it publishes `config/audit_file.php` and creates the log directories. It does not schedule pruning;
+  see the [`audit-file` README](https://github.com/tsitsishvili/audit-file#readme).
 
 It never overwrites an existing config file, and a re-run never publishes a migration twice. Running it again adds
 features, and unticking one switches it off (config, indexes, tables and data are kept). It ends with what is left to
@@ -105,8 +111,8 @@ php artisan boost:update --discover
 Select `tsitsishvili/audit-core (guidelines, skills)` when prompted.
 
 > Discovery requires `tsitsishvili/audit-core` to be a direct entry in the application's `composer.json`. Boost does
-> not scan transitive dependencies, so an application that requires only a driver (`tsitsishvili/elastic-audit` or
-> `tsitsishvili/audit-database`) also needs `composer require tsitsishvili/audit-core`.
+> not scan transitive dependencies, so an application that requires only a driver (`tsitsishvili/elastic-audit`,
+> `tsitsishvili/audit-database` or `tsitsishvili/audit-file`) also needs `composer require tsitsishvili/audit-core`.
 
 ### Without Laravel Boost
 

@@ -14,8 +14,9 @@ repositories:
   performance monitoring.
 - [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database) stores logs in MySQL, MariaDB,
   PostgreSQL or SQLite.
+- [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file) stores logs in daily JSON Lines files.
 
-Both drivers require `tsitsishvili/audit-core`. A change a driver needs, such as a new contract method or a shared
+Every driver requires `tsitsishvili/audit-core`. A change a driver needs, such as a new contract method or a shared
 data object, lands here first and is tagged before the driver raises its `tsitsishvili/audit-core` constraint.
 
 - Every class keeps the `Tsitsishvili\ElasticAudit\` namespace, whichever package holds it. Core must not use a class

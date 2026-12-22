@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The README, the guides, the agent resources and the config comments list `file` (`tsitsishvili/audit-file`) as a
+  storage driver next to `elasticsearch` and `database`.
+
 ### Security
 
 - Captured query statements no longer show a literal's contents on a MySQL connection with `NO_BACKSLASH_ESCAPES` in its

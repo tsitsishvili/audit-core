@@ -483,7 +483,7 @@ class InstallCommand extends Command
     /**
      * The driver of each chosen feature that stores data, in table order. Metrics and profiles use the metrics driver; the
      * logs use their --*-driver option, else the answer to the storage question, else the default. A log feature with
-     * no option has no driver when no storage is available or when it already uses a store of the application's own.
+     * no option has no driver when no storage is left for it or when it already uses a store of the application's own.
      *
      * @param  list<string>  $features
      * @param  list<string>  $storages  the available drivers
@@ -512,8 +512,10 @@ class InstallCommand extends Command
     /**
      * The option, else the answer to the question (asked only when the run is interactive and more than one storage is
      * available), else the default: the configured driver when it is available (so a re-run keeps the storage), else
-     * Elasticsearch, else the first installed storage, else the first ticked one. Null when none is available, and when
-     * the configured driver has a store but no installer: a store of the application's own is left alone.
+     * Elasticsearch, else the first installed storage, else the first ticked one. A storage named by --storage is meant
+     * for another environment, so it is a default only when it is installed and configured already, or when it is the
+     * one storage ticked. Null when none is left, and when the configured driver has a store but no installer: a store
+     * of the application's own is left alone.
      *
      * @param  array{subsystem: string, option: string, question: string, env: string, config: string}  $storage
      * @param  list<string>  $storages  the available drivers
@@ -533,11 +535,20 @@ class InstallCommand extends Command
             return null;
         }
 
+        // Installed storages first, in tag order, then the ticked ones.
+        $candidates = array_values(array_diff(
+            array_unique([...$this->installedDrivers($installers), ...$storages]),
+            $this->option('storage'),
+        ));
         $default = match (true) {
-            in_array($configured, $storages, true)         => $configured,
-            in_array(self::ELASTICSEARCH, $storages, true) => self::ELASTICSEARCH,
-            default                                        => $this->installedDrivers($installers)[0] ?? $storages[0],
+            isset($installers[$configured]), in_array($configured, $candidates, true) => $configured,
+            in_array(self::ELASTICSEARCH, $candidates, true)                          => self::ELASTICSEARCH,
+            default                                                                   => $candidates[0] ?? null,
         };
+
+        if (count($storages) === 1 && ! isset($installers[$storages[0]])) {
+            return $storages[0];
+        }
 
         if (! $this->input->isInteractive() || count($storages) === 1) {
             return $default;

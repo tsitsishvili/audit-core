@@ -237,6 +237,70 @@ class InstallCommandFetchTest extends TestCase
         });
     }
 
+    public function test_a_storage_named_only_by_storage_is_not_used_for_the_logs(): void
+    {
+        $this->skipWithoutEnvWriter();
+        [$database] = $this->useInstallers(new StandInInstaller('database', 'Database'));
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--storage' => ['database'], '--no-interaction' => true])
+            ->expectsOutputToContain('Database is installed but not used in this environment')
+            ->expectsOutputToContain('HTTP logs are on but nothing stores them: the [elasticsearch] storage driver is not installed.')
+            ->assertSuccessful();
+
+        $this->assertSame([], $database->setUps);
+        $this->assertArrayNotHasKey('HTTP_LOGS_DRIVER', $this->env('.env'));
+    }
+
+    public function test_the_default_driver_skips_a_storage_named_by_storage(): void
+    {
+        $this->skipWithoutEnvWriter();
+        [$database, $file] = $this->useInstallers(
+            new StandInInstaller('database', 'Database'),
+            new StandInInstaller('file', 'Log files'),
+        );
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--storage' => ['database'], '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertSame([['http']], $file->setUps);
+        $this->assertSame([], $database->setUps);
+        $this->assertSame('file', $this->env('.env')['HTTP_LOGS_DRIVER']);
+    }
+
+    public function test_the_configured_driver_wins_even_when_storage_names_it(): void
+    {
+        config(['http_logs.driver' => 'database']);
+        [$database] = $this->useInstallers(new StandInInstaller('database', 'Database'));
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--storage' => ['database'], '--no-interaction' => true])
+            ->doesntExpectOutputToContain('is installed but not used')
+            ->assertSuccessful();
+
+        $this->assertSame([['http']], $database->setUps);
+    }
+
+    public function test_core_alone_fetches_a_storage_named_only_by_storage(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--storage' => ['database'], '--no-interaction' => true])
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/audit-database'], 'global']], $this->composer()->runs);
+        $this->assertSame([[['--http', '--storage=database', '--after-fetch=options'], false]], $this->secondRun()->runs);
+    }
+
+    public function test_ticking_a_storage_that_storage_names_still_selects_it(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--storage' => ['database']])
+            ->expectsQuestion('Which storage do you want to install?', ['database'])
+            ->assertExitCode(0);
+
+        $this->assertSame([[['--http', '--http-driver=database', '--after-fetch=options'], true]], $this->secondRun()->runs);
+    }
+
     /** Run the callback while Composer's list of installed packages lacks laravel/mcp, a dev dependency here. */
     private function withoutLaravelMcp(callable $callback): void
     {

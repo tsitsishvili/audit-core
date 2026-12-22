@@ -32,4 +32,13 @@ class ComposerRequireTest extends TestCase
 
         $this->assertFalse((new ComposerRequire)->run(['a/b'], $missing, sys_get_temp_dir(), new BufferedOutput));
     }
+
+    public function test_a_composer_process_that_cannot_start_is_a_failure_not_an_exception(): void
+    {
+        $missing = sys_get_temp_dir().'/no-such-directory-'.bin2hex(random_bytes(4));
+        $output  = new BufferedOutput;
+
+        $this->assertFalse((new ComposerRequire)->run(['a/b'], $missing.'/composer.phar', $missing, $output));
+        $this->assertStringContainsString($missing, $output->fetch());
+    }
 }

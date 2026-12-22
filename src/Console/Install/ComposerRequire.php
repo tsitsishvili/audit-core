@@ -39,14 +39,14 @@ class ComposerRequire
      */
     public function run(array $packages, string $composer, string $directory, OutputInterface $output): bool
     {
-        $process = new Process(
-            $this->command($packages, $composer),
-            $directory,
-            ['COMPOSER_MEMORY_LIMIT' => '-1'],
-            timeout: null,
-        );
-
         try {
+            $process = new Process(
+                $this->command($packages, $composer),
+                $directory,
+                ['COMPOSER_MEMORY_LIMIT' => '-1'],
+                timeout: null,
+            );
+
             $exitCode = $process->run(static function (string $type, string $buffer) use ($output): void {
                 $output->write($buffer, false, OutputInterface::OUTPUT_RAW);
             });

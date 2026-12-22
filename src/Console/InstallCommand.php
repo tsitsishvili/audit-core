@@ -209,7 +209,7 @@ class InstallCommand extends Command
             $this->showHealth();
         }
 
-        $this->printWhatsLeft($features, $this->unusedStorageLines($unused, $installers));
+        $this->printWhatsLeft($features, $drivers, $this->unusedStorageLines($unused, $installers));
 
         return $succeeded ? self::SUCCESS : self::FAILURE;
     }
@@ -926,19 +926,20 @@ class InstallCommand extends Command
 
     /**
      * A line for each log subsystem that is on, chosen now or enabled in config, and has no registered store. Config
-     * alone misses a feature chosen in a run that could not write .env.
+     * alone misses a feature or driver chosen in a run that could not write .env, so this run's choices come first.
      *
      * @param  list<string>  $features  the chosen features
+     * @param  array<string, string>  $drivers  per feature, its storage driver
      * @return list<string>
      */
-    private function unstoredLogLines(array $features): array
+    private function unstoredLogLines(array $features, array $drivers): array
     {
         $stores = $this->laravel->make(AuditStores::class);
         $lines  = [];
 
         foreach (self::CHOSEN_STORAGE as $feature => ['subsystem' => $subsystem, 'option' => $option]) {
             ['label' => $label, 'env' => $switch, 'switch' => $enabled] = self::FEATURES[$feature];
-            $driver                                                     = $stores->driver($subsystem);
+            $driver                                                     = $drivers[$feature] ?? $stores->driver($subsystem);
 
             if ((! in_array($feature, $features, true) && ! config($enabled)) || $stores->has($subsystem, $driver)) {
                 continue;
@@ -959,9 +960,10 @@ class InstallCommand extends Command
 
     /**
      * @param  list<string>  $features
+     * @param  array<string, string>  $drivers  per feature, its storage driver
      * @param  list<string>  $unused  the lines for storages installed but not used
      */
-    private function printWhatsLeft(array $features, array $unused): void
+    private function printWhatsLeft(array $features, array $drivers, array $unused): void
     {
         $queues = array_unique(array_map(
             fn (string $feature): string => (string) config(self::FEATURES[$feature]['queue']),
@@ -970,7 +972,7 @@ class InstallCommand extends Command
 
         $lines = [
             ...$this->left,
-            ...$this->unstoredLogLines($features),
+            ...$this->unstoredLogLines($features, $drivers),
             ...$unused,
             ...($queues === [] ? [] : ['Start a queue worker: php artisan queue:work --queue='.implode(',', $queues).'. See AUDIT_LOGS.md#queues']),
             ...array_values(array_intersect_key(self::NEXT_STEPS, array_flip($features))),

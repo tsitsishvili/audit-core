@@ -93,4 +93,27 @@ class InstallCommandWhatsLeftTest extends TestCase
         $this->assertStringContainsString('Health: HTTP logs use the [database] storage driver, which no installed package provides.', $output);
         $this->assertStringNotContainsString('nothing stores them', $output);
     }
+
+    public function test_a_chosen_driver_with_a_store_gets_no_line_when_env_cannot_be_written(): void
+    {
+        unlink($this->directory.'/.env');
+        $this->useInstallers(new StandInInstaller('file', 'Log files'));
+        config(['activity_logs.enabled' => false]);
+        $this->app->make(AuditStores::class)->extend(AuditStores::HTTP, 'file', static fn (): InMemoryHttpLogStore => new InMemoryHttpLogStore);
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'file', '--no-interaction' => true])
+            ->doesntExpectOutputToContain('nothing stores them')
+            ->assertSuccessful();
+    }
+
+    public function test_the_line_names_the_chosen_driver_when_env_cannot_be_written(): void
+    {
+        unlink($this->directory.'/.env');
+        $this->useInstallers(new StandInInstaller('file', 'Log files'));
+        config(['activity_logs.enabled' => false]);
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'file', '--no-interaction' => true])
+            ->expectsOutputToContain('HTTP logs are on but nothing stores them: the [file] storage driver is not installed.')
+            ->assertSuccessful();
+    }
 }

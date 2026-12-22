@@ -1,6 +1,6 @@
 ---
 name: elastic-audit-development
-description: Integrate and maintain Tsitsishvili Elastic Audit in Laravel applications, including outgoing and incoming HTTP logs, activity logging, redaction, Elasticsearch or database storage, queues, dashboards, tests, and troubleshooting. Use when adding or changing Elastic Audit configuration, storage drivers, provider clients, callback auditing, domain audit events, automatic model activity capture, or operational commands.
+description: Integrate and maintain Tsitsishvili Elastic Audit in Laravel applications, including outgoing and incoming HTTP logs, activity logging, redaction, Elasticsearch, database or log file storage, queues, dashboards, tests, and troubleshooting. Use when adding or changing Elastic Audit configuration, storage drivers, provider clients, callback auditing, domain audit events, automatic model activity capture, or operational commands.
 ---
 
 # Elastic Audit Development
@@ -10,26 +10,37 @@ surrounding request behavior or exposing sensitive data.
 
 ## Inspect before editing
 
-1. Confirm Elastic Audit is installed and inspect its version: `tsitsishvili/audit-core` with a storage driver,
-   `tsitsishvili/elastic-audit` (Elasticsearch) or `tsitsishvili/audit-database`.
+1. Confirm Elastic Audit is installed and inspect its version: `tsitsishvili/audit-core`, and a storage driver if one
+   is installed yet: `tsitsishvili/elastic-audit` (Elasticsearch), `tsitsishvili/audit-database` or
+   `tsitsishvili/audit-file`.
 2. Read the consuming application's `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`,
-   `config/elastic_audit_metrics.php`, `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that
-   exist). If package config has not been published and the user wants a full setup, run:
+   `config/elastic_audit_metrics.php`, `config/log_elasticsearch.php`, `config/audit_database.php`, and
+   `config/audit_file.php` (the ones that exist). If package config has not been published and the user wants a full setup,
+   run:
 
    ```bash
    php artisan vendor:publish --tag=elastic-audit
    ```
 
-   `php artisan elastic-audit:install` (with `--no-interaction` and feature flags such as `--http`, plus
-   `--http-driver=` / `--activity-driver=` when both drivers are installed) also writes `.env` and sets up storage.
+   `php artisan elastic-audit:install` also writes `.env` and sets up storage. One non-interactive command does a whole
+   setup, starting from the core alone:
+
+   ```bash
+   php artisan elastic-audit:install --http --http-driver=file --no-interaction
+   ```
+
+   Name features with `--all` or flags such as `--http`, and storage with `--http-driver=` / `--activity-driver=`; a
+   missing package is added with `composer require`. `--all` adds no package of its own, so it fetches neither
+   `laravel/mcp` nor a metrics package. Activity logs are on by default, so give them a storage too
+   (`--activity --activity-driver=file`) or set `ACTIVITY_LOGS_ENABLED=false`.
 
 3. Inspect the classes registered under `http_logs.enums`. Use only real backed enum cases implementing the package
    contracts; never guess provider, event-type, or entity-type cases.
 4. Decide whether the task concerns third-party HTTP traffic, actor/model activity, or both. Do not enable or configure
    an unrelated subsystem.
 5. Check each subsystem's storage driver: `http_logs.driver` and `activity_logs.driver` (`HTTP_LOGS_DRIVER`,
-   `ACTIVITY_LOGS_DRIVER`), `elasticsearch` by default or `database`. Never change the driver of a subsystem that
-   already holds logs unless asked: records are not moved between stores.
+   `ACTIVITY_LOGS_DRIVER`), `elasticsearch` by default, `database` or `file`. Never change the driver of a subsystem
+   that already holds logs unless asked: records are not moved between stores.
 6. When applications share aliases, confirm each one has a stable, unique `APP_NAME`. Source identity and execution
    origin are indexed and snapshotted before queue dispatch.
 7. Read `vendor/tsitsishvili/audit-core/AUDIT_LOGS.md`, `ACTIVITY_LOGS.md` or `MCP.md` when the task needs details

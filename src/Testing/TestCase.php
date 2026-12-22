@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Testing;
 
 use Orchestra\Testbench\TestCase as OrchestraTestCase;
+use Tsitsishvili\ElasticAudit\Console\Install\ComposerRequire;
+use Tsitsishvili\ElasticAudit\Console\Install\SecondRun;
 use Tsitsishvili\ElasticAudit\ElasticAuditServiceProvider;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
@@ -37,6 +39,10 @@ abstract class TestCase extends OrchestraTestCase
         $app['config']->set('http_logs.enums.entity_type_default', 'none');
         $app['config']->set('http_logs.payment_provider_values', [TestProvider::Payment->value]);
         $app['config']->set('http_logs.queue', 'default');
+
+        // No test may run the real Composer or start a second artisan process.
+        $app->instance(ComposerRequire::class, new FakeComposerRequire);
+        $app->instance(SecondRun::class, new FakeSecondRun);
     }
 
     /**

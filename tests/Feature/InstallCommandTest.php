@@ -4,33 +4,22 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 
-use Dotenv\Dotenv;
 use Illuminate\Console\Command;
-use Illuminate\Container\Container;
-use Illuminate\Filesystem\Filesystem;
-use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Artisan;
-use ReflectionProperty;
 use Tsitsishvili\ElasticAudit\Console\InstallCommand;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryMetricsStore;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
+use Tsitsishvili\ElasticAudit\Tests\Feature\Concerns\InstallSandbox;
 use Tsitsishvili\ElasticAudit\Tests\Fixtures\StandInInstaller;
 
 class InstallCommandTest extends TestCase
 {
+    use InstallSandbox;
+
     private const ACTIVITY_STORAGE = 'Where should activity logs be stored?';
 
     private const STORAGE_CHOICES = ['elasticsearch' => 'Elasticsearch', 'database' => 'Database'];
-
-    private string $directory;
-
-    protected function tearDown(): void
-    {
-        (new Filesystem)->deleteDirectory($this->directory);
-
-        parent::tearDown();
-    }
 
     public function test_enabled_features_reflect_current_switches(): void
     {
@@ -93,20 +82,11 @@ class InstallCommandTest extends TestCase
         $this->useStandIns();
 
         $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'redis', '--no-interaction' => true])
-            ->expectsOutput('Unknown storage driver [redis] for HTTP logs. Available: elasticsearch, database.')
+            ->expectsOutput('Unknown storage driver [redis] for HTTP logs. Available: elasticsearch, database, file.')
             ->assertExitCode(1);
 
         $this->assertSame(['.env'], array_values(array_diff(scandir($this->directory), ['.', '..'])));
         $this->assertSame("APP_NAME=shop\n", file_get_contents($this->directory.'/.env'));
-    }
-
-    public function test_metrics_flags_fail_without_a_metrics_store(): void
-    {
-        $this->useStandIns();
-
-        $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])
-            ->expectsOutput('Performance and PHP profiles need a metrics store. Install one with composer require tsitsishvili/elastic-audit, or leave out --metrics and --profiles.')
-            ->assertExitCode(1);
     }
 
     public function test_metrics_are_offered_when_any_metrics_store_is_registered(): void
@@ -177,6 +157,7 @@ class InstallCommandTest extends TestCase
         });
 
         $this->artisan('elastic-audit:install', ['--activity' => true, '--metrics' => true])
+            ->expectsChoice('Which storage do you want to install?', [], ['elasticsearch' => 'Elasticsearch (installed)', 'database' => 'Database (installed)', 'file' => 'Log files'])
             ->expectsChoice(self::ACTIVITY_STORAGE, 'database', self::STORAGE_CHOICES)
             ->expectsOutputToContain('Health ran.')
             ->assertSuccessful();
@@ -186,20 +167,6 @@ class InstallCommandTest extends TestCase
         $this->assertSame(1, $runs, 'one health report after both storages, not one per storage');
     }
 
-    protected function defineEnvironment($app): void
-    {
-        $this->directory = sys_get_temp_dir().'/elastic-audit-install-'.bin2hex(random_bytes(6));
-        mkdir($this->directory);
-        file_put_contents($this->directory.'/.env', "APP_NAME=shop\n");
-
-        $app->useConfigPath($this->directory.'/config');
-        $app->useAppPath($this->directory.'/app');
-        $app->usePublicPath($this->directory.'/public');
-        $app->useDatabasePath($this->directory.'/database');
-        $app->useEnvironmentPath($this->directory);
-        $app['config']->set('app.name', 'shop');
-    }
-
     /**
      * Register an Elasticsearch and a Database stand-in as the tagged storage installers, in that order.
      *
@@ -207,37 +174,9 @@ class InstallCommandTest extends TestCase
      */
     private function useStandIns(bool $wantsHealth = false): array
     {
-        $installers = [
+        return $this->useInstallers(
             new StandInInstaller('elasticsearch', 'Elasticsearch', $wantsHealth),
             new StandInInstaller('database', 'Database', $wantsHealth),
-        ];
-
-        $abstracts = [];
-
-        foreach ($installers as $installer) {
-            $this->app->instance($abstracts[] = 'test.installer.'.$installer->driver(), $installer);
-        }
-
-        $tags = new ReflectionProperty(Container::class, 'tags');
-        $all  = $tags->getValue($this->app);
-
-        $all['elastic-audit.installers'] = $abstracts;
-
-        $tags->setValue($this->app, $all);
-
-        return $installers;
-    }
-
-    /** @return array<string, string|null> */
-    private function env(string $file): array
-    {
-        return Dotenv::parse((string) file_get_contents($this->directory.'/'.$file));
-    }
-
-    private function skipWithoutEnvWriter(): void
-    {
-        if (! method_exists(Env::class, 'writeVariables')) {
-            $this->markTestSkipped('Env::writeVariables needs Laravel 12.15+');
-        }
+        );
     }
 }

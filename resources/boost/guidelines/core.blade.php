@@ -1,18 +1,23 @@
 ## Elastic Audit
 
-Elastic Audit records third-party HTTP traffic and actor/model activity in Elasticsearch or a database. HTTP logs and
-activity logs are independent subsystems with separate configuration, queues, storage drivers, and dashboards.
+Elastic Audit records third-party HTTP traffic and actor/model activity in Elasticsearch, a database or log files. HTTP
+logs and activity logs are independent subsystems with separate configuration, queues, storage drivers, and dashboards.
 
-- Set the package up with `php artisan elastic-audit:install` (`--all` or feature flags such as `--http`, with
-  `--no-interaction`, plus `--http-driver=` / `--activity-driver=` when both drivers are installed).
+- Set the package up with `php artisan elastic-audit:install`. One non-interactive command does a whole setup, starting
+  from `tsitsishvili/audit-core` alone: `php artisan elastic-audit:install --http --http-driver=file --no-interaction`.
+  Name features with `--all` or flags such as `--http`, and storage with `--http-driver=` / `--activity-driver=`; a
+  missing package is added with `composer require`. `--all` adds no package of its own, so it fetches neither
+  `laravel/mcp` nor a metrics package. Activity logs are on by default, so give them a storage too
+  (`--activity --activity-driver=file`) or set `ACTIVITY_LOGS_ENABLED=false`.
 - Inspect `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`,
-  `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that exist) before changing an integration.
-  Never edit the package files under `vendor/`.
-- Each subsystem's `driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`) is `elasticsearch` (default) or `database`.
-  Choose Elasticsearch for high volume and whenever metrics, profiles or the trace page are wanted; choose the database
-  driver when there is no Elasticsearch cluster and volume is moderate, with `AUDIT_DB_CONNECTION` naming a dedicated
-  connection so audit writes never share the application's transactions or load. Never change the driver of a
-  subsystem that already holds logs unless asked: records are not moved between stores.
+  `config/log_elasticsearch.php`, `config/audit_database.php`, and `config/audit_file.php` (the ones that exist) before
+  changing an integration. Never edit the package files under `vendor/`.
+- Each subsystem's `driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`) is `elasticsearch` (default), `database` or
+  `file`. Choose Elasticsearch for high volume and whenever metrics, profiles or the trace page are wanted; choose the
+  database driver when there is no Elasticsearch cluster and volume is moderate, with `AUDIT_DB_CONNECTION` naming a
+  dedicated connection so audit writes never share the application's transactions or load; choose the file driver
+  (`tsitsishvili/audit-file`) only for a small application on one server. Never change the driver of a subsystem that
+  already holds logs unless asked: records are not moved between stores.
 - On the database driver, publish the migrations once (`--tag=elastic-audit-database`), run `php artisan migrate`, and
   schedule `http-logs:prune` and `activity-logs:prune` daily: a database has no lifecycle policy.
 - Metrics, profiles and the trace page need a metrics store; the Elasticsearch package (`tsitsishvili/elastic-audit`) is

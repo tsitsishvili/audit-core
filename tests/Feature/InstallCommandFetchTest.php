@@ -160,6 +160,28 @@ class InstallCommandFetchTest extends TestCase
         $this->assertSame([['http']], $file->setUps);
     }
 
+    public function test_all_reaches_the_second_run_as_all(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--all' => true, '--http-driver' => 'file', '--no-interaction' => true])
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+        $this->assertSame([[['--all', '--http-driver=file', '--after-fetch=options'], false]], $this->secondRun()->runs);
+    }
+
+    public function test_a_second_run_fails_for_a_metrics_store_that_is_not_loaded(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--after-fetch' => 'options', '--no-interaction' => true])
+            ->expectsOutputToContain('Installed but not loaded: tsitsishvili/elastic-audit.')
+            ->assertExitCode(1);
+
+        $this->assertSame([], $this->composer()->runs);
+    }
+
     public function test_all_leaves_a_missing_laravel_mcp_to_the_developer_in_both_runs(): void
     {
         $this->withoutLaravelMcp(function (): void {
@@ -170,13 +192,13 @@ class InstallCommandFetchTest extends TestCase
 
             $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
             $this->assertSame(
-                [[['--activity', '--http', '--mcp', '--http-driver=file', '--after-fetch=options'], false]],
+                [[['--all', '--http-driver=file', '--after-fetch=options'], false]],
                 $this->secondRun()->runs,
             );
 
             $this->useInstallers(new StandInInstaller('file', 'Log files'));
 
-            $this->artisan('elastic-audit:install', ['--http' => true, '--mcp' => true, '--http-driver' => 'file', '--after-fetch' => 'options', '--no-interaction' => true])
+            $this->artisan('elastic-audit:install', ['--all' => true, '--http-driver' => 'file', '--after-fetch' => 'options', '--no-interaction' => true])
                 ->expectsOutputToContain('MCP server: run composer require laravel/mcp:^1.3.')
                 ->assertSuccessful();
         });
@@ -191,6 +213,13 @@ class InstallCommandFetchTest extends TestCase
 
             $this->assertSame([[['laravel/mcp:^1.3'], 'global']], $this->composer()->runs);
             $this->assertSame([[['--mcp', '--after-fetch=options'], false]], $this->secondRun()->runs);
+
+            // Still missing in the second run: listed as left, never fetched again.
+            $this->artisan('elastic-audit:install', ['--mcp' => true, '--after-fetch' => 'options', '--no-interaction' => true])
+                ->expectsOutputToContain('MCP server: run composer require laravel/mcp:^1.3.')
+                ->assertSuccessful();
+
+            $this->assertCount(1, $this->composer()->runs);
         });
     }
 

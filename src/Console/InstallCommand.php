@@ -491,8 +491,8 @@ class InstallCommand extends Command
         $metricsNamed   = (bool) $this->option('metrics') || (bool) $this->option('profiles');
         $storeFetchable = $this->metricsDriver() === self::ELASTICSEARCH && ! $this->hasMetricsStore();
 
-        // A second run is given --mcp for an --all run too, which leaves laravel/mcp under "What's left" and does not
-        // fetch it. So there a missing laravel/mcp is listed as left, not reported as fetched but not loaded.
+        // A second run lists a laravel/mcp that is still missing under "What's left": it needs no package discovery, so
+        // the error for packages that are installed but not loaded would point the wrong way.
         $mcpNamed = (bool) $this->option('mcp') && $this->option('after-fetch') === null;
 
         return RequiredPackages::for(
@@ -514,7 +514,12 @@ class InstallCommand extends Command
      */
     private function secondRunArguments(array $features, array $drivers, array $extraStorages, bool $checklist): array
     {
-        $arguments = array_map(fn (string $feature): string => "--{$feature}", $features);
+        // --all stays --all: the second run may support more features than this one, with the packages just fetched.
+        $given = $checklist ? $features : array_values(array_filter(
+            ['all', ...array_keys(self::FEATURES)],
+            fn (string $option): bool => (bool) $this->option($option),
+        ));
+        $arguments = array_map(fn (string $option): string => "--{$option}", $given);
 
         foreach (self::CHOSEN_STORAGE as $feature => $storage) {
             if (isset($drivers[$feature])) {

@@ -157,6 +157,7 @@ class InstallCommandTest extends TestCase
         });
 
         $this->artisan('elastic-audit:install', ['--activity' => true, '--metrics' => true])
+            ->expectsChoice('Which storage do you want to install?', [], ['elasticsearch' => 'Elasticsearch (installed)', 'database' => 'Database (installed)', 'file' => 'Log files'])
             ->expectsChoice(self::ACTIVITY_STORAGE, 'database', self::STORAGE_CHOICES)
             ->expectsOutputToContain('Health ran.')
             ->assertSuccessful();

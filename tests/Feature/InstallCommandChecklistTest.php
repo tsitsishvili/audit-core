@@ -1,0 +1,211 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tsitsishvili\ElasticAudit\Tests\Feature;
+
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
+use Tsitsishvili\ElasticAudit\Testing\TestCase;
+use Tsitsishvili\ElasticAudit\Tests\Feature\Concerns\InstallSandbox;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\StandInInstaller;
+
+/** The questions that pick features and storage, and what their answers fetch. */
+class InstallCommandChecklistTest extends TestCase
+{
+    use InstallSandbox;
+
+    private const CHECKLIST = 'Which features do you want to set up?';
+
+    private const FEATURES = [
+        'activity' => 'Activity logs   model changes and who made them',
+        'http'     => 'HTTP logs       outgoing calls and incoming callbacks',
+        'metrics'  => 'Performance     requests, queries, jobs (APM); needs Elasticsearch',
+        'profiles' => 'PHP profiles    part of Performance; needs Excimer or XHProf',
+        'mcp'      => 'MCP server      ask Claude/ChatGPT; needs laravel/mcp',
+    ];
+
+    private const STORAGE = 'Which storage do you want to install?';
+
+    private const HTTP_STORAGE = 'Where should HTTP logs be stored?';
+
+    private const ACTIVITY_STORAGE = 'Where should activity logs be stored?';
+
+    private const TABLE = ['elasticsearch' => 'Elasticsearch', 'database' => 'Database', 'file' => 'Log files'];
+
+    public function test_core_alone_asks_what_to_install_and_fetches_the_ticked_storage(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install')
+            ->expectsChoice(self::CHECKLIST, ['http'], self::FEATURES)
+            ->expectsChoice(self::STORAGE, ['file', 'elasticsearch'], self::TABLE)
+            ->expectsChoice(self::HTTP_STORAGE, 'file', ['elasticsearch' => 'Elasticsearch', 'file' => 'Log files'])
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/elastic-audit', 'tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+        $this->assertSame(
+            [[['--http', '--http-driver=file', '--storage=elasticsearch', '--after-fetch=checklist'], true]],
+            $this->secondRun()->runs,
+        );
+    }
+
+    public function test_ticking_performance_fetches_the_elasticsearch_driver_without_a_storage_question(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install')
+            ->expectsChoice(self::CHECKLIST, ['metrics'], self::FEATURES)
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/elastic-audit'], 'global']], $this->composer()->runs);
+        $this->assertSame([[['--metrics', '--after-fetch=checklist'], true]], $this->secondRun()->runs);
+    }
+
+    public function test_installed_storage_is_shown_installed_and_stays_whatever_is_unticked(): void
+    {
+        [$database] = $this->useInstallers(new StandInInstaller('database', 'Database'));
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::STORAGE, [], ['elasticsearch' => 'Elasticsearch', 'database' => 'Database (installed)', 'file' => 'Log files'])
+            ->assertSuccessful();
+
+        $this->assertSame([], $this->composer()->runs);
+        $this->assertSame([['activity']], $database->setUps);
+    }
+
+    public function test_an_installed_storage_outside_the_table_is_listed_last_and_never_fetched(): void
+    {
+        [$redis] = $this->useInstallers(new StandInInstaller('redis', 'Redis'));
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::STORAGE, [], self::TABLE + ['redis' => 'Redis (installed)'])
+            ->assertSuccessful();
+
+        $this->assertSame([], $this->composer()->runs);
+        $this->assertSame([['activity']], $redis->setUps);
+    }
+
+    public function test_no_storage_question_when_every_table_storage_is_installed(): void
+    {
+        $this->useInstallers(
+            new StandInInstaller('elasticsearch', 'Elasticsearch'),
+            new StandInInstaller('database', 'Database'),
+            new StandInInstaller('file', 'Log files'),
+        );
+
+        // An unexpected question fails the test.
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::ACTIVITY_STORAGE, 'file', self::TABLE)
+            ->assertSuccessful();
+    }
+
+    public function test_with_nothing_installed_one_storage_has_to_be_picked(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::STORAGE, [], self::TABLE)
+            ->expectsOutputToContain('Pick at least one storage.')
+            ->assertExitCode(1);
+
+        $this->assertSame([], $this->composer()->runs);
+
+        // In a terminal the question is asked again; in tests Laravel ends the run at the first invalid answer.
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::STORAGE, ['file'], self::TABLE)
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+    }
+
+    public function test_a_store_registered_without_an_installer_lets_the_checklist_stay_empty(): void
+    {
+        $this->useInstallers();
+        $this->app->make(AuditStores::class)->extend(AuditStores::ACTIVITY, 'elasticsearch', static fn (): InMemoryActivityLogStore => new InMemoryActivityLogStore);
+
+        $this->artisan('elastic-audit:install', ['--activity' => true])
+            ->expectsChoice(self::STORAGE, [], self::TABLE)
+            ->assertSuccessful();
+
+        $this->assertSame([], $this->composer()->runs);
+    }
+
+    public function test_a_second_run_after_the_checklist_switches_unticked_features_off(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useInstallers(new StandInInstaller('file', 'Log files'));
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'file', '--after-fetch' => 'checklist', '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertSame('true', $this->env('.env')['HTTP_LOGS_ENABLED']);
+        $this->assertSame('false', $this->env('.env')['ACTIVITY_LOGS_ENABLED']);
+    }
+
+    public function test_a_second_run_after_options_leaves_other_features_alone(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useInstallers(new StandInInstaller('file', 'Log files'));
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'file', '--after-fetch' => 'options', '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertArrayNotHasKey('ACTIVITY_LOGS_ENABLED', $this->env('.env'));
+    }
+
+    public function test_ticking_performance_and_a_missing_storage_fetches_both_at_once(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install')
+            ->expectsChoice(self::CHECKLIST, ['http', 'metrics'], self::FEATURES)
+            ->expectsChoice(self::STORAGE, ['file'], self::TABLE)
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/elastic-audit', 'tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+        $this->assertSame(
+            [[['--http', '--metrics', '--http-driver=file', '--after-fetch=checklist'], true]],
+            $this->secondRun()->runs,
+        );
+    }
+
+    public function test_the_performance_hint_leaves_elasticsearch_out_once_a_metrics_store_is_registered(): void
+    {
+        $this->useInstallers();
+        $this->useInMemoryMetricsStore();
+
+        $features            = self::FEATURES;
+        $features['metrics'] = 'Performance     requests, queries, jobs (APM)';
+
+        $this->artisan('elastic-audit:install')
+            ->expectsChoice(self::CHECKLIST, ['metrics'], $features)
+            ->assertSuccessful();
+
+        $this->assertSame([], $this->composer()->runs);
+    }
+
+    public function test_a_second_run_does_not_ask_what_to_install(): void
+    {
+        [$database] = $this->useInstallers(new StandInInstaller('database', 'Database'));
+
+        // An unexpected question fails the test.
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--after-fetch' => 'checklist'])
+            ->assertSuccessful();
+
+        $this->assertSame([['activity']], $database->setUps);
+    }
+
+    public function test_without_a_terminal_the_first_registered_storage_stays_the_default(): void
+    {
+        [$file, $database] = $this->useInstallers(
+            new StandInInstaller('file', 'Log files'),
+            new StandInInstaller('database', 'Database'),
+        );
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--no-interaction' => true])->assertSuccessful();
+
+        $this->assertSame([['activity']], $file->setUps);
+        $this->assertSame([], $database->setUps);
+    }
+}

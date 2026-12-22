@@ -70,21 +70,23 @@ class InstallCommand extends Command
     ];
 
     /**
-     * Features whose storage is chosen: the option naming the driver, the question asking for it, and the driver's
-     * .env key and config key.
+     * Features whose storage is chosen: the subsystem their stores are registered for, the option naming the driver,
+     * the question asking for it, and the driver's .env key and config key.
      */
     private const CHOSEN_STORAGE = [
         'activity' => [
-            'option'   => 'activity-driver',
-            'question' => 'Where should activity logs be stored?',
-            'env'      => 'ACTIVITY_LOGS_DRIVER',
-            'config'   => 'activity_logs.driver',
+            'subsystem' => AuditStores::ACTIVITY,
+            'option'    => 'activity-driver',
+            'question'  => 'Where should activity logs be stored?',
+            'env'       => 'ACTIVITY_LOGS_DRIVER',
+            'config'    => 'activity_logs.driver',
         ],
         'http' => [
-            'option'   => 'http-driver',
-            'question' => 'Where should HTTP logs be stored?',
-            'env'      => 'HTTP_LOGS_DRIVER',
-            'config'   => 'http_logs.driver',
+            'subsystem' => AuditStores::HTTP,
+            'option'    => 'http-driver',
+            'question'  => 'Where should HTTP logs be stored?',
+            'env'       => 'HTTP_LOGS_DRIVER',
+            'config'    => 'http_logs.driver',
         ],
     ];
 
@@ -167,17 +169,20 @@ class InstallCommand extends Command
             return self::FAILURE;
         }
 
-        $features = $this->withPerformanceForProfiles($flagged === [] ? $this->askFeatures($offered) : $flagged);
-        $drivers  = $this->chooseDrivers($features, $installers);
-        $extra    = $this->extraStorages($drivers, $installers);
-        $packages = $this->missingPackages($drivers, $extra, $installers);
+        // The options of a second run after the checklist are the checklist's complete answer.
+        $checklist = $flagged === [] || $this->option('after-fetch') === 'checklist';
+        $features  = $this->withPerformanceForProfiles($flagged === [] ? $this->askFeatures($offered) : $flagged);
+        $storages  = $this->askStorages($features, $installers);
+        $drivers   = $this->chooseDrivers($features, $storages, $installers);
+        $extra     = $this->extraStorages($drivers, $storages, $installers);
+        $packages  = $this->missingPackages($this->namedFeatures($features, $checklist), $drivers, $extra, $installers);
 
         // Before anything is published or written: a failed fetch leaves the application as it was, and the second run
         // inherits this process's environment, so it would not see a value written to .env now.
         if ($packages !== []) {
             return $this->fetch(
                 $packages,
-                $this->secondRunArguments($features, $drivers, $extra, checklist: $flagged === []),
+                $this->secondRunArguments($features, $drivers, $extra, $checklist),
             );
         }
 
@@ -189,7 +194,7 @@ class InstallCommand extends Command
         }
 
         $this->publishFiles($features, array_keys($perDriver));
-        $this->writeEnvironment($features, checklist: $flagged === [], offered: $offered, drivers: $drivers, values: $values);
+        $this->writeEnvironment($features, $checklist, offered: $offered, drivers: $drivers, values: $values);
 
         $succeeded = true;
 
@@ -388,11 +393,17 @@ class InstallCommand extends Command
      */
     private function askFeatures(array $offered): array
     {
+        $features = array_intersect_key(self::FEATURES, array_flip($offered));
+
+        if (isset($features['metrics']) && ! $this->hasMetricsStore()) {
+            $features['metrics']['hint'] .= '; needs Elasticsearch';
+        }
+
         return multiselect(
             label: 'Which features do you want to set up?',
             options: array_map(
                 fn (array $feature): string => str_pad($feature['label'], 16).$feature['hint'],
-                array_intersect_key(self::FEATURES, array_flip($offered)),
+                $features,
             ),
             default: array_values(array_intersect($this->enabledFeatures(), $offered)),
             required: 'Pick at least one feature.',
@@ -400,15 +411,83 @@ class InstallCommand extends Command
     }
 
     /**
-     * The driver of each chosen feature that stores data, in table order. Metrics and profiles use the metrics driver; the
-     * logs use their --*-driver option, else the answer to the storage question, else the default. A log feature with
-     * no option and no installed storage has no driver.
+     * Ask which storages to install, when a chosen log feature has no driver option and a storage of the table is not
+     * installed. An installed storage stays available whatever is unticked. A second run never fetches, so never asks.
      *
      * @param  list<string>  $features
      * @param  array<string, StorageInstaller>  $installers
+     * @return list<string> the available drivers, ticked or installed: in table order, then the other installed ones
+     */
+    private function askStorages(array $features, array $installers): array
+    {
+        $known     = $this->knownDrivers($installers);
+        $installed = array_values(array_intersect($known, $this->installedDrivers($installers)));
+        $logs      = array_intersect_key(self::CHOSEN_STORAGE, array_flip($features));
+        $undecided = array_filter($logs, fn (array $storage): bool => $this->option($storage['option']) === null);
+
+        if (
+            ! $this->input->isInteractive()
+            || $this->option('after-fetch') !== null
+            || $undecided === []
+            || array_diff(StorageCatalog::drivers(), $installed) === []
+        ) {
+            return $installed;
+        }
+
+        $options = [];
+
+        foreach ($known as $driver) {
+            $options[$driver] = $this->storageLabel($driver, $installers)
+                .(isset($installers[$driver]) ? ' (installed)' : '');
+        }
+
+        $ticked = multiselect(
+            label: 'Which storage do you want to install?',
+            options: $options,
+            default: $installed,
+            required: $installed === [] && $this->lacksStore($logs) ? 'Pick at least one storage.' : false,
+            hint: 'Tick more than one to use different storage per environment.',
+        );
+
+        return array_values(array_intersect($known, [...$ticked, ...$installed]));
+    }
+
+    /**
+     * Whether the configured driver of one of the log features has no registered store. A store can be registered
+     * without an installer, such as an application's own.
+     *
+     * @param  array<string, array{subsystem: string, ...}>  $logs  entries of CHOSEN_STORAGE
+     */
+    private function lacksStore(array $logs): bool
+    {
+        $stores = $this->laravel->make(AuditStores::class);
+
+        foreach ($logs as ['subsystem' => $subsystem]) {
+            if (! $stores->has($subsystem, $stores->driver($subsystem))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param  array<string, StorageInstaller>  $installers */
+    private function storageLabel(string $driver, array $installers): string
+    {
+        return isset($installers[$driver]) ? $installers[$driver]->label() : StorageCatalog::label($driver);
+    }
+
+    /**
+     * The driver of each chosen feature that stores data, in table order. Metrics and profiles use the metrics driver; the
+     * logs use their --*-driver option, else the answer to the storage question, else the default. A log feature with
+     * no option and no available storage has no driver.
+     *
+     * @param  list<string>  $features
+     * @param  list<string>  $storages  the available drivers
+     * @param  array<string, StorageInstaller>  $installers
      * @return array<string, string>
      */
-    private function chooseDrivers(array $features, array $installers): array
+    private function chooseDrivers(array $features, array $storages, array $installers): array
     {
         $drivers = [];
 
@@ -416,7 +495,7 @@ class InstallCommand extends Command
             if (in_array($feature, self::METRICS_FEATURES, true)) {
                 $drivers[$feature] = $this->metricsDriver();
             } elseif (isset(self::CHOSEN_STORAGE[$feature])) {
-                $driver = $this->chooseDriver(self::CHOSEN_STORAGE[$feature], $installers);
+                $driver = $this->chooseDriver(self::CHOSEN_STORAGE[$feature], $storages, $installers);
 
                 if ($driver !== null) {
                     $drivers[$feature] = $driver;
@@ -429,76 +508,105 @@ class InstallCommand extends Command
 
     /**
      * The option, else the answer to the question (asked only when the run is interactive and more than one storage is
-     * registered), else the default: the configured driver when it is registered (so a re-run keeps the storage), else
-     * Elasticsearch, else the first storage; null when none is registered.
+     * available), else the default: the configured driver when it is available (so a re-run keeps the storage), else
+     * Elasticsearch, else the first installed storage, else the first ticked one; null when none is available.
      *
-     * @param  array{option: string, question: string, env: string, config: string}  $storage
+     * @param  array{subsystem: string, option: string, question: string, env: string, config: string}  $storage
+     * @param  list<string>  $storages  the available drivers
      * @param  array<string, StorageInstaller>  $installers
      */
-    private function chooseDriver(array $storage, array $installers): ?string
+    private function chooseDriver(array $storage, array $storages, array $installers): ?string
     {
         if ($this->option($storage['option']) !== null) {
             return (string) $this->option($storage['option']);
         }
 
-        if ($installers === []) {
+        if ($storages === []) {
             return null;
         }
 
         $configured = (string) config($storage['config']);
         $default    = match (true) {
-            isset($installers[$configured])         => $configured,
-            isset($installers[self::ELASTICSEARCH]) => self::ELASTICSEARCH,
-            default                                 => (string) array_key_first($installers),
+            in_array($configured, $storages, true)         => $configured,
+            in_array(self::ELASTICSEARCH, $storages, true) => self::ELASTICSEARCH,
+            default                                        => $this->installedDrivers($installers)[0] ?? $storages[0],
         };
 
-        if (! $this->input->isInteractive() || count($installers) === 1) {
+        if (! $this->input->isInteractive() || count($storages) === 1) {
             return $default;
         }
 
+        $labels = array_map(fn (string $driver): string => $this->storageLabel($driver, $installers), $storages);
+
         return (string) select(
             label: $storage['question'],
-            options: array_map(fn (StorageInstaller $installer): string => $installer->label(), $installers),
+            options: array_combine($storages, $labels),
             default: $default,
         );
     }
 
     /**
-     * The --storage values that no chosen log feature uses, each once.
+     * The --storage values and the storages ticked to be installed that no chosen log feature uses, each once.
      *
      * @param  array<string, string>  $drivers  per feature, its storage driver
+     * @param  list<string>  $storages  the available drivers
      * @param  array<string, StorageInstaller>  $installers
      * @return list<string> in table order, then other installed drivers
      */
-    private function extraStorages(array $drivers, array $installers): array
+    private function extraStorages(array $drivers, array $storages, array $installers): array
     {
+        $ticked = array_diff($storages, $this->installedDrivers($installers));
+
         return array_values(array_diff(
-            array_intersect($this->knownDrivers($installers), $this->option('storage')),
+            array_intersect($this->knownDrivers($installers), [...$this->option('storage'), ...$ticked]),
             array_intersect_key($drivers, self::CHOSEN_STORAGE),
         ));
     }
 
     /**
-     * The Composer packages this run needs and does not have.
+     * The developer's own answer, as option names: the ticked features, or the feature options given. --all stays all,
+     * because a second run may support more features than this one, with the packages just fetched.
      *
+     * @param  list<string>  $features
+     * @param  bool  $checklist  whether the features came from the checklist
+     * @return list<string>
+     */
+    private function namedFeatures(array $features, bool $checklist): array
+    {
+        return $checklist ? $features : array_values(array_filter(
+            ['all', ...array_keys(self::FEATURES)],
+            fn (string $option): bool => (bool) $this->option($option),
+        ));
+    }
+
+    /**
+     * The Composer packages this run needs and does not have. Only features named one by one fetch theirs; --all sets
+     * up what the installed packages support.
+     *
+     * @param  list<string>  $named  the developer's own answer, from namedFeatures()
      * @param  array<string, string>  $drivers  per feature, its storage driver
      * @param  list<string>  $extraStorages
      * @param  array<string, StorageInstaller>  $installers
      * @return list<string>
      */
-    private function missingPackages(array $drivers, array $extraStorages, array $installers): array
+    private function missingPackages(array $named, array $drivers, array $extraStorages, array $installers): array
     {
-        $metricsNamed   = (bool) $this->option('metrics') || (bool) $this->option('profiles');
-        $storeFetchable = $this->metricsDriver() === self::ELASTICSEARCH && ! $this->hasMetricsStore();
+        $storeMissing = array_intersect(self::METRICS_FEATURES, $named) !== []
+            && $this->metricsDriver() === self::ELASTICSEARCH
+            && ! $this->hasMetricsStore();
 
-        // A second run lists a laravel/mcp that is still missing under "What's left": it needs no package discovery, so
-        // the error for packages that are installed but not loaded would point the wrong way.
-        $mcpNamed = (bool) $this->option('mcp') && $this->option('after-fetch') === null;
+        // A second run lists a laravel/mcp that is still missing under "What's left": the check for it reads Composer's
+        // installed packages, not what discovery loaded, so the "not loaded" error would point the wrong way.
+        $mcpNamed = in_array('mcp', $named, true) && $this->option('after-fetch') === null;
 
         return RequiredPackages::for(
-            storages: [...array_values(array_intersect_key($drivers, self::CHOSEN_STORAGE)), ...$extraStorages],
+            storages: [
+                ...array_values(array_intersect_key($drivers, self::CHOSEN_STORAGE)),
+                ...$extraStorages,
+                ...($storeMissing ? [self::ELASTICSEARCH] : []),
+            ],
             installed: $this->installedDrivers($installers),
-            metricsStoreMissing: $metricsNamed && $storeFetchable,
+            metricsStoreMissing: $storeMissing,
             mcpMissing: $mcpNamed && ! ElasticAuditMcp::laravelMcpSupported(),
         );
     }
@@ -514,12 +622,10 @@ class InstallCommand extends Command
      */
     private function secondRunArguments(array $features, array $drivers, array $extraStorages, bool $checklist): array
     {
-        // --all stays --all: the second run may support more features than this one, with the packages just fetched.
-        $given = $checklist ? $features : array_values(array_filter(
-            ['all', ...array_keys(self::FEATURES)],
-            fn (string $option): bool => (bool) $this->option($option),
-        ));
-        $arguments = array_map(fn (string $option): string => "--{$option}", $given);
+        $arguments = array_map(
+            fn (string $option): string => "--{$option}",
+            $this->namedFeatures($features, $checklist),
+        );
 
         foreach (self::CHOSEN_STORAGE as $feature => $storage) {
             if (isset($drivers[$feature])) {

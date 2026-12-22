@@ -223,6 +223,20 @@ class InstallCommandFetchTest extends TestCase
         });
     }
 
+    public function test_ticking_the_mcp_server_fetches_a_missing_laravel_mcp(): void
+    {
+        $this->withoutLaravelMcp(function (): void {
+            $this->useInstallers();
+
+            $this->artisan('elastic-audit:install')
+                ->expectsQuestion('Which features do you want to set up?', ['mcp'])
+                ->assertExitCode(0);
+
+            $this->assertSame([[['laravel/mcp:^1.3'], 'global']], $this->composer()->runs);
+            $this->assertSame([[['--mcp', '--after-fetch=checklist'], true]], $this->secondRun()->runs);
+        });
+    }
+
     /** Run the callback while Composer's list of installed packages lacks laravel/mcp, a dev dependency here. */
     private function withoutLaravelMcp(callable $callback): void
     {

@@ -35,4 +35,19 @@ class SecondRunTest extends TestCase
         $this->assertSame(1, (new SecondRun)->run(['--http'], false, $missing, $output));
         $this->assertStringContainsString($missing, $output->fetch());
     }
+
+    public function test_a_started_process_relays_its_output_and_returns_its_exit_code(): void
+    {
+        $run = new class extends SecondRun
+        {
+            public function command(array $arguments, bool $terminal): array
+            {
+                return [php_binary(), '-r', 'fwrite(STDOUT, "out"); exit(3);'];
+            }
+        };
+        $output = new BufferedOutput;
+
+        $this->assertSame(3, $run->run([], false, sys_get_temp_dir(), $output));
+        $this->assertStringContainsString('out', $output->fetch());
+    }
 }

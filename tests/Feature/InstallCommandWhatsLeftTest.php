@@ -65,8 +65,8 @@ class InstallCommandWhatsLeftTest extends TestCase
         $this->useInstallers();
 
         $this->artisan('elastic-audit:install', ['--http' => true, '--no-interaction' => true])
-            ->expectsOutputToContain('HTTP logs are on but nothing stores them: the [elasticsearch] storage driver is not installed. Run php artisan elastic-audit:install --http --http-driver=elasticsearch|database|file, or set HTTP_LOGS_ENABLED=false.')
-            ->expectsOutputToContain('Activity logs are on but nothing stores them: the [elasticsearch] storage driver is not installed. Run php artisan elastic-audit:install --activity --activity-driver=elasticsearch|database|file, or set ACTIVITY_LOGS_ENABLED=false.')
+            ->expectsOutputToContain('HTTP logs are on but nothing stores them: the [elasticsearch] storage driver is not installed. Run php artisan elastic-audit:install --http --http-driver=<driver> (elasticsearch, database or file), or set HTTP_LOGS_ENABLED=false.')
+            ->expectsOutputToContain('Activity logs are on but nothing stores them: the [elasticsearch] storage driver is not installed. Run php artisan elastic-audit:install --activity --activity-driver=<driver> (elasticsearch, database or file), or set ACTIVITY_LOGS_ENABLED=false.')
             ->assertSuccessful();
     }
 
@@ -111,6 +111,7 @@ class InstallCommandWhatsLeftTest extends TestCase
         unlink($this->directory.'/.env');
         $this->useInstallers(new StandInInstaller('file', 'Log files'));
         config(['activity_logs.enabled' => false]);
+        config(['http_logs.enabled' => false]);
 
         $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'file', '--no-interaction' => true])
             ->expectsOutputToContain('HTTP logs are on but nothing stores them: the [file] storage driver is not installed.')

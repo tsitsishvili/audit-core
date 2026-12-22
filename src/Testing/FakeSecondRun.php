@@ -17,6 +17,14 @@ final class FakeSecondRun extends SecondRun
 
     public int $exitCode = 0;
 
+    /** Whether an interactive run has a terminal to hand over. */
+    public bool $terminal = true;
+
+    public function terminal(bool $interactive): bool
+    {
+        return $interactive && $this->terminal;
+    }
+
     public function run(array $arguments, bool $interactive, string $directory, OutputInterface $output): int
     {
         $this->runs[] = [$arguments, $interactive];

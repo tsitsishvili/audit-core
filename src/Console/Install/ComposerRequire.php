@@ -39,6 +39,12 @@ class ComposerRequire
      */
     public function run(array $packages, string $composer, string $directory, OutputInterface $output): bool
     {
+        if ($composer !== 'global' && ! is_file($composer)) {
+            $output->writeln("Composer was not found at [{$composer}].", OutputInterface::OUTPUT_RAW);
+
+            return false;
+        }
+
         try {
             $process = new Process(
                 $this->command($packages, $composer),

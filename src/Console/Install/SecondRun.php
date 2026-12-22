@@ -36,6 +36,12 @@ class SecondRun
         return $command;
     }
 
+    /** Whether a run that is interactive itself can hand its terminal to the second run. */
+    public function terminal(bool $interactive): bool
+    {
+        return $interactive && Process::isTtySupported();
+    }
+
     /**
      * Without a terminal to hand over (Windows, CI) the second run is unattended.
      *
@@ -44,7 +50,7 @@ class SecondRun
      */
     public function run(array $arguments, bool $interactive, string $directory, OutputInterface $output): int
     {
-        $terminal = $interactive && Process::isTtySupported();
+        $terminal = $this->terminal($interactive);
 
         try {
             $process = new Process($this->command($arguments, $terminal), $directory, timeout: null);

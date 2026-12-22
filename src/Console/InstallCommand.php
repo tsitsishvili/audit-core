@@ -123,7 +123,7 @@ class InstallCommand extends Command
         {--http-driver= : Storage for HTTP logs}
         {--activity-driver= : Storage for activity logs}
         {--no-elasticsearch : Skip the Elasticsearch steps and print them instead}
-        {--storage=* : Storage to install as well, without using it in this environment}
+        {--storage=* : Storage to install as well, without making it the default for any log}
         {--composer=global : Absolute path to the Composer binary which should be used to install packages}
         {--after-fetch= : Internal: set by the installer when it restarts itself after fetching packages}';
 
@@ -161,7 +161,7 @@ class InstallCommand extends Command
         $flagged = array_values(array_filter(
             $offered,
             fn (string $feature): bool => (bool) $this->option($feature)
-                || ((bool) $this->option('all') && $this->supportsFeature($feature)),
+                || ((bool) $this->option('all') && $this->allIncludes($feature)),
         ));
 
         if ($flagged === [] && ! $this->input->isInteractive()) {
@@ -346,10 +346,21 @@ class InstallCommand extends Command
         ));
     }
 
-    /** Whether the installed packages can store the feature; --all sets up only these. */
+    /** Whether the installed packages can store the feature. */
     private function supportsFeature(string $feature): bool
     {
         return ! in_array($feature, self::METRICS_FEATURES, true) || $this->hasMetricsStore();
+    }
+
+    /**
+     * Whether --all sets the feature up: not Performance and PHP profiles when --storage names the storage that holds
+     * them, because that storage is meant for another environment.
+     */
+    private function allIncludes(string $feature): bool
+    {
+        return $this->supportsFeature($feature)
+            && ! (in_array($feature, self::METRICS_FEATURES, true)
+                && in_array($this->metricsDriver(), $this->option('storage'), true));
     }
 
     private function metricsDriver(): string
@@ -448,8 +459,8 @@ class InstallCommand extends Command
             label: 'Which storage do you want to install?',
             options: $options,
             default: $installed,
-            required: $installed === [] && $this->lacksStore($logs) ? 'Pick at least one storage.' : false,
-            hint: 'Tick more than one to use different storage per environment.',
+            required: $installed === [] && $this->lacksStore($undecided) ? 'Pick at least one storage.' : false,
+            hint: 'Use the space bar to select. Tick more than one to use different storage per environment.',
         );
 
         return array_values(array_intersect($known, [...$ticked, ...$installed]));
@@ -647,10 +658,14 @@ class InstallCommand extends Command
             }
         }
 
+        // Decides which .env file the second run reads and writes.
+        $environment = (string) $this->option('env');
+
         return [
             ...$arguments,
             ...array_map(fn (string $driver): string => "--storage={$driver}", $extraStorages),
             ...($this->option('no-elasticsearch') ? ['--no-elasticsearch'] : []),
+            ...(preg_match('/^[A-Za-z0-9_.-]+$/', $environment) === 1 ? ["--env={$environment}"] : []),
             '--after-fetch='.($checklist ? 'checklist' : 'options'),
         ];
     }
@@ -668,7 +683,8 @@ class InstallCommand extends Command
         if ($this->option('after-fetch') !== null) {
             $this->error(
                 'Installed but not loaded: '.implode(', ', $packages).'. Check that package discovery is on for them '
-                .'(extra.laravel.dont-discover in composer.json), then run php artisan elastic-audit:install again.',
+                .'(extra.laravel.dont-discover in composer.json) or run php artisan package:discover, '
+                .'then run php artisan elastic-audit:install again.',
             );
 
             return self::FAILURE;
@@ -685,12 +701,22 @@ class InstallCommand extends Command
                 .'then run php artisan elastic-audit:install again:',
             );
             $this->line("  {$require}");
+            $this->line('  If composer is not on the PATH, pass --composer=/path/to/composer.phar.');
 
             return self::FAILURE;
         }
 
-        $exitCode = $this->laravel->make(SecondRun::class)
-            ->run($secondRunArguments, $this->input->isInteractive(), base_path(), $this->output);
+        $secondRun   = $this->laravel->make(SecondRun::class);
+        $interactive = $this->input->isInteractive();
+
+        if ($interactive && ! $secondRun->terminal(true)) {
+            $this->warn(
+                'The rest of the setup runs unattended, because no terminal can be handed to it. '
+                .'Run php artisan elastic-audit:install again afterwards for the questions it skips.',
+            );
+        }
+
+        $exitCode = $secondRun->run($secondRunArguments, $interactive, base_path(), $this->output);
 
         if ($exitCode !== self::SUCCESS) {
             $this->error('The setup did not finish. Run php artisan elastic-audit:install again to complete it.');
@@ -962,8 +988,8 @@ class InstallCommand extends Command
             }
 
             $lines[] = "{$label} are on but nothing stores them: the [{$driver}] storage driver is not installed. "
-                ."Run php artisan elastic-audit:install --{$feature} --{$option}=elasticsearch|database|file, "
-                ."or set {$switch}=false.";
+                ."Run php artisan elastic-audit:install --{$feature} --{$option}=<driver> "
+                ."(elasticsearch, database or file), or set {$switch}=false.";
         }
 
         return $lines;

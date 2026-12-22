@@ -40,6 +40,7 @@ class InstallCommandFetchTest extends TestCase
         $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'file', '--no-interaction' => true])
             ->expectsOutputToContain('composer require failed, so nothing was set up.')
             ->expectsOutputToContain('  composer require tsitsishvili/audit-file')
+            ->expectsOutputToContain('  If composer is not on the PATH, pass --composer=/path/to/composer.phar.')
             ->assertExitCode(1);
 
         $this->assertSame([], $this->secondRun()->runs);
@@ -91,7 +92,11 @@ class InstallCommandFetchTest extends TestCase
         $this->useInstallers();
 
         $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'file', '--after-fetch' => 'options', '--no-interaction' => true])
-            ->expectsOutputToContain('Installed but not loaded: tsitsishvili/audit-file.')
+            ->expectsOutputToContain(
+                'Installed but not loaded: tsitsishvili/audit-file. Check that package discovery is on for them '
+                .'(extra.laravel.dont-discover in composer.json) or run php artisan package:discover, '
+                .'then run php artisan elastic-audit:install again.',
+            )
             ->assertExitCode(1);
 
         $this->assertSame([], $this->composer()->runs);
@@ -299,6 +304,93 @@ class InstallCommandFetchTest extends TestCase
             ->assertExitCode(0);
 
         $this->assertSame([[['--http', '--http-driver=database', '--after-fetch=options'], true]], $this->secondRun()->runs);
+    }
+
+    public function test_all_leaves_performance_off_when_storage_names_its_storage(): void
+    {
+        $this->skipWithoutEnvWriter();
+        [, $elasticsearch] = $this->useInstallers(
+            new StandInInstaller('file', 'Log files'),
+            new StandInInstaller('elasticsearch', 'Elasticsearch'),
+        );
+        $this->useInMemoryMetricsStore();
+
+        $this->artisan('elastic-audit:install', [
+            '--all'            => true, '--http-driver' => 'file', '--activity-driver' => 'file',
+            '--storage'        => ['elasticsearch'],
+            '--no-interaction' => true,
+        ])
+            ->expectsOutputToContain('Elasticsearch is installed but not used in this environment')
+            ->assertSuccessful();
+
+        $this->assertSame([], $elasticsearch->setUps);
+        $this->assertArrayNotHasKey('ELASTIC_AUDIT_METRICS_ENABLED', $this->env('.env'));
+        $this->assertArrayNotHasKey('ELASTIC_AUDIT_PROFILES_ENABLED', $this->env('.env'));
+    }
+
+    public function test_the_metrics_option_still_uses_a_storage_that_storage_names(): void
+    {
+        $this->skipWithoutEnvWriter();
+        [, $elasticsearch] = $this->useInstallers(
+            new StandInInstaller('file', 'Log files'),
+            new StandInInstaller('elasticsearch', 'Elasticsearch'),
+        );
+        $this->useInMemoryMetricsStore();
+
+        $this->artisan('elastic-audit:install', [
+            '--all'            => true, '--http-driver' => 'file', '--activity-driver' => 'file',
+            '--storage'        => ['elasticsearch'], '--metrics' => true,
+            '--no-interaction' => true,
+        ])
+            ->doesntExpectOutputToContain('Elasticsearch is installed but not used')
+            ->assertSuccessful();
+
+        $this->assertSame([['metrics']], $elasticsearch->setUps);
+        $this->assertSame('true', $this->env('.env')['ELASTIC_AUDIT_METRICS_ENABLED']);
+    }
+
+    public function test_an_interactive_run_says_when_no_terminal_can_be_handed_on(): void
+    {
+        $this->useInstallers();
+        $this->secondRun()->terminal = false;
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'file'])
+            ->expectsOutputToContain('The rest of the setup runs unattended')
+            ->assertExitCode(0);
+    }
+
+    public function test_an_interactive_run_with_a_terminal_says_nothing_about_it(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--http-driver' => 'file'])
+            ->doesntExpectOutputToContain('The rest of the setup runs unattended')
+            ->assertExitCode(0);
+    }
+
+    public function test_the_environment_option_reaches_the_second_run(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', [
+            '--http' => true, '--http-driver' => 'file', '--env' => 'staging', '--no-interaction' => true,
+        ])->assertExitCode(0);
+
+        $this->assertSame(
+            [[['--http', '--http-driver=file', '--env=staging', '--after-fetch=options'], false]],
+            $this->secondRun()->runs,
+        );
+    }
+
+    public function test_an_environment_that_is_not_a_plain_name_is_not_handed_on(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', [
+            '--http' => true, '--http-driver' => 'file', '--env' => 'a b;c', '--no-interaction' => true,
+        ])->assertExitCode(0);
+
+        $this->assertSame([[['--http', '--http-driver=file', '--after-fetch=options'], false]], $this->secondRun()->runs);
     }
 
     /** Run the callback while Composer's list of installed packages lacks laravel/mcp, a dev dependency here. */

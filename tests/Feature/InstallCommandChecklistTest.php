@@ -236,6 +236,50 @@ class InstallCommandChecklistTest extends TestCase
         $this->assertSame('elasticsearch', $this->env('.env')['HTTP_LOGS_DRIVER']);
     }
 
+    public function test_an_empty_storage_answer_is_fine_when_only_a_decided_feature_lacks_a_store(): void
+    {
+        $this->useInstallers();
+        $this->app->make(AuditStores::class)->extend(AuditStores::ACTIVITY, 'elasticsearch', static fn (): InMemoryActivityLogStore => new InMemoryActivityLogStore);
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--http' => true, '--http-driver' => 'file'])
+            ->expectsChoice(self::STORAGE, [], self::TABLE)
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+    }
+
+    public function test_a_second_run_leaves_an_applications_own_store_alone(): void
+    {
+        $this->skipWithoutEnvWriter();
+        [$elasticsearch] = $this->useInstallers(new StandInInstaller('elasticsearch', 'Elasticsearch'));
+        $this->useInMemoryMetricsStore();
+        $this->useOwnHttpStore();
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--metrics' => true, '--after-fetch' => 'checklist', '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertSame([['metrics']], $elasticsearch->setUps);
+        $this->assertArrayNotHasKey('HTTP_LOGS_DRIVER', $this->env('.env'));
+        $this->assertSame('true', $this->env('.env')['HTTP_LOGS_ENABLED']);
+    }
+
+    public function test_an_interactive_run_asks_nothing_about_an_applications_own_store(): void
+    {
+        $installers = $this->useInstallers(
+            new StandInInstaller('elasticsearch', 'Elasticsearch'),
+            new StandInInstaller('database', 'Database'),
+            new StandInInstaller('file', 'Log files'),
+        );
+        $this->useOwnHttpStore();
+
+        // An unexpected question fails the test.
+        $this->artisan('elastic-audit:install', ['--http' => true])->assertSuccessful();
+
+        foreach ($installers as $installer) {
+            $this->assertSame([], $installer->setUps);
+        }
+    }
+
     /** Store HTTP logs in a store of the application's own: registered, with no storage installer. */
     private function useOwnHttpStore(): void
     {

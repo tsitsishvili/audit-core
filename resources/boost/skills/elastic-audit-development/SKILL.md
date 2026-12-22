@@ -10,8 +10,9 @@ surrounding request behavior or exposing sensitive data.
 
 ## Inspect before editing
 
-1. Confirm Elastic Audit is installed and inspect its version: `tsitsishvili/audit-core` with a storage driver,
-   `tsitsishvili/elastic-audit` (Elasticsearch) or `tsitsishvili/audit-database`.
+1. Confirm Elastic Audit is installed and inspect its version: `tsitsishvili/audit-core`, and a storage driver if one
+   is installed yet: `tsitsishvili/elastic-audit` (Elasticsearch), `tsitsishvili/audit-database` or
+   `tsitsishvili/audit-file`.
 2. Read the consuming application's `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`,
    `config/elastic_audit_metrics.php`, `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that
    exist). If package config has not been published and the user wants a full setup, run:
@@ -20,9 +21,16 @@ surrounding request behavior or exposing sensitive data.
    php artisan vendor:publish --tag=elastic-audit
    ```
 
-   `php artisan elastic-audit:install` (with `--no-interaction` and feature flags such as `--http`, plus
-   `--http-driver=` / `--activity-driver=` when more than one driver is installed) also writes `.env` and sets up
-   storage.
+   `php artisan elastic-audit:install` also writes `.env` and sets up storage. One non-interactive command does a whole
+   setup, starting from the core alone:
+
+   ```bash
+   php artisan elastic-audit:install --http --http-driver=file --no-interaction
+   ```
+
+   Name features with `--all` or flags such as `--http`, and storage with `--http-driver=` / `--activity-driver=`; a
+   missing package is added with `composer require`. Activity logs are on by default, so give them a storage too
+   (`--activity --activity-driver=file`) or set `ACTIVITY_LOGS_ENABLED=false`.
 
 3. Inspect the classes registered under `http_logs.enums`. Use only real backed enum cases implementing the package
    contracts; never guess provider, event-type, or entity-type cases.

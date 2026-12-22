@@ -89,7 +89,14 @@ status codes, entity context, and sanitized request/response payload previews. I
 
 ## Installation
 
-Install the core with the storage driver you use:
+Install the core and let the installer fetch the storage you pick:
+
+```bash
+composer require tsitsishvili/audit-core
+php artisan elastic-audit:install
+```
+
+Or require the storage driver you use by hand:
 
 ```bash
 composer require tsitsishvili/elastic-audit   # Elasticsearch driver and performance monitoring
@@ -101,7 +108,7 @@ Every driver requires `tsitsishvili/audit-core`, so it is installed with any of 
 subsystems on different storage, or to use a different driver in each environment.
 
 Laravel auto-discovers the package service providers. `php artisan elastic-audit:install` sets up the chosen features
-and storage; see the [README](README.md#installer).
+and storage, whichever way the packages were installed; see the [README](README.md#installer).
 
 ## Publish Configuration
 

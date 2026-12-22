@@ -2,13 +2,23 @@
 
 `tsitsishvili/audit-core` is the core of Elastic Audit: HTTP and
 activity audit logging for Laravel with redaction, queued writes, dashboards and an optional MCP server. It does not
-store anything itself. Records go to a storage driver, so install one next to it:
+store anything itself. Records go to a storage driver, a package installed next to it:
 
 - [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit) for Elasticsearch
 - [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database) for MySQL, MariaDB, PostgreSQL or SQLite
 - [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file) for daily JSON Lines files on one server
 
 ## Install
+
+```bash
+composer require tsitsishvili/audit-core
+php artisan elastic-audit:install
+```
+
+The [installer](#installer) asks which features to set up and which storage to use, then runs `composer require` for
+what is missing.
+
+You can also require a driver by hand:
 
 ```bash
 composer require tsitsishvili/audit-database
@@ -51,18 +61,53 @@ for the full list.
 
 ## Installer
 
-After requiring a driver, run the installer:
+With the core installed, with or without a driver, run the installer:
 
 ```bash
 php artisan elastic-audit:install
 ```
 
-The installer shows a checklist of features (activity logs, HTTP logs, metrics, profiles, MCP), pre-ticked with what is
-already on. Metrics and profiles are offered only when the Elasticsearch driver (`tsitsishvili/elastic-audit`) is
-installed. Skip the checklist with `--all` or `--activity`, `--http`, `--metrics`, `--profiles`, `--mcp`; a
-non-interactive run needs one of them. When more than one driver is installed, it asks where HTTP logs and where
-activity logs should be stored. `--http-driver=` and `--activity-driver=` (`elasticsearch`, `database` or `file`)
-answer without asking, and a non-interactive re-run keeps the driver the application already uses.
+It shows a checklist of features (activity logs, HTTP logs, Performance, PHP profiles, MCP server), pre-ticked with
+what is already on. Skip the checklist with `--all` or `--activity`, `--http`, `--metrics`, `--profiles`, `--mcp`; a
+non-interactive run needs one of them.
+
+When activity or HTTP logs are chosen without a driver option and a first-party storage is not installed, an interactive
+run asks which storage to install. The list holds all three, with the installed ones ticked. Tick more than one to use
+different storage in different environments. Unticking an installed storage does not remove it. When more than one
+storage is installed or ticked, it then asks where HTTP logs and where activity logs should be stored. A log subsystem
+that uses a store registered by the application itself is left alone, unless its driver option moves it.
+
+These options answer without asking:
+
+| Option | What it does |
+|---|---|
+| `--http-driver=`, `--activity-driver=` | Picks `elasticsearch`, `database` or `file`, fetching it if it is missing |
+| `--storage=` | Installs a storage without using it in this environment; repeat it for more than one |
+| `--composer=` | Absolute path to the Composer binary to use instead of `composer` from the `PATH` |
+
+A non-interactive run without a driver option keeps the driver the application already uses, when it is installed. It
+does not pick a missing storage for the logs, so on the core alone name one:
+
+```bash
+php artisan elastic-audit:install --http --activity --http-driver=file --activity-driver=file --no-interaction
+```
+
+### What it fetches
+
+| Needed for | `composer require` |
+|---|---|
+| A storage picked, or named by a driver option or `--storage=` | `tsitsishvili/elastic-audit`, `audit-database` or `audit-file` |
+| Performance or PHP profiles without a metrics store | `tsitsishvili/elastic-audit` |
+| MCP server without a usable `laravel/mcp` | `laravel/mcp:^1.3` |
+
+`--all` sets up what the installed packages support and fetches nothing by itself. A driver option still fetches its
+storage, and when that brings the Elasticsearch driver, `--all` sets up Performance and PHP profiles too.
+
+Composer is run as `composer require`, without `--with-all-dependencies`. If it fails, the installer publishes and
+writes nothing, and prints the command to run by hand. If it succeeds, the setup finishes in a second PHP process,
+which sees the new packages. Without a terminal (CI, Windows, `--no-interaction`) that process runs unattended.
+
+### What it sets up
 
 It publishes the config files and enum stubs and writes `.env` and `.env.example`, including `HTTP_LOGS_DRIVER` and
 `ACTIVITY_LOGS_DRIVER`. Then each driver in use sets up its storage:
@@ -77,7 +122,8 @@ It publishes the config files and enum stubs and writes `.env` and `.env.example
 
 It never overwrites an existing config file, and a re-run never publishes a migration twice. Running it again adds
 features, and unticking one switches it off (config, indexes, tables and data are kept). It ends with what is left to
-do: storage commands it did not run, the queue worker, dashboard and MCP authorisation.
+do: storage commands it did not run, log subsystems that are on but have nothing to store them, storage you ticked or
+named with `--storage=` that this environment does not use, the queue worker, dashboard and MCP authorisation.
 
 ## AI agents
 

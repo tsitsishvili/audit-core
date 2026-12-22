@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Console\Install;
 
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
 
 use function Illuminate\Support\artisan_binary;
@@ -39,17 +40,23 @@ class SecondRun
      * Without a terminal to hand over (Windows, CI) the second run is unattended.
      *
      * @param  list<string>  $arguments
-     * @return int the second run's exit code
+     * @return int the second run's exit code, or 1 when it could not start
      */
     public function run(array $arguments, bool $interactive, string $directory, OutputInterface $output): int
     {
         $terminal = $interactive && Process::isTtySupported();
 
-        $process = new Process($this->command($arguments, $terminal), $directory, timeout: null);
-        $process->setTty($terminal);
+        try {
+            $process = new Process($this->command($arguments, $terminal), $directory, timeout: null);
+            $process->setTty($terminal);
 
-        return $process->run(static function (string $type, string $buffer) use ($output): void {
-            $output->write($buffer, false, OutputInterface::OUTPUT_RAW);
-        });
+            return $process->run(static function (string $type, string $buffer) use ($output): void {
+                $output->write($buffer, false, OutputInterface::OUTPUT_RAW);
+            });
+        } catch (ExceptionInterface $e) {
+            $output->writeln($e->getMessage(), OutputInterface::OUTPUT_RAW);
+
+            return 1;
+        }
     }
 }

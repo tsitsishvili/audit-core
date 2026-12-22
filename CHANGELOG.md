@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
 ### Added
 
 - `php artisan elastic-audit:install` works from `tsitsishvili/audit-core` alone. It runs `composer require` for the
@@ -37,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   option is given.
 - The README, the guides, the agent resources and the config comments list `file` (`tsitsishvili/audit-file`) as a
   storage driver next to `elasticsearch` and `database`.
+
+## [1.1.1] - 2026-12-19
 
 ### Security
 

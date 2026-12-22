@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A [File Storage](AUDIT_LOGS.md#file-storage) section in the Audit Logs guide: setup, the files, retention and
+  pruning, the health checks and how the file driver differs from the others, with the `audit_file.php` keys in the
+  configuration reference.
+
+### Changed
+
+- The guides, the agent resources and the security policy cover the file driver wherever they covered the database
+  driver. Every guide links to the others and to each driver's README, and the README lists the drivers with their
+  setup guides and every document.
+
+### Fixed
+
+- The guides and the agent resources said the trace page needs the Elasticsearch driver. Trace search and the trace
+  page stay available without a metrics store and show HTTP and activity rows; only the timed spans need one.
+- The `composer.local.json` example in the contributing guide gave audit-core a version that does not satisfy the
+  drivers' `^1.2` constraint.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

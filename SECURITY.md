@@ -3,6 +3,10 @@
 Elastic Audit handles headers, payloads, model changes, actor identifiers, and operational errors that may contain
 sensitive data. Security reports are treated as a priority even when the affected behavior does not execute code.
 
+This repository is the core: capture, redaction, the queued jobs and the dashboards. The Elasticsearch driver,
+`tsitsishvili/elastic-audit`, has [its own policy](https://github.com/tsitsishvili/elastic-audit/blob/main/SECURITY.md)
+with the same security model and its own supported line.
+
 ## Supported Versions
 
 Only the latest stable major release receives security fixes. The currently supported line is `1.x`. Older major
@@ -17,10 +21,12 @@ production payloads in a report. Use
 
 Include:
 
-- The affected package version and Laravel, PHP, Elasticsearch client, and Elasticsearch server versions.
+- The affected package version, the Laravel and PHP versions, and the storage driver in use with its version: the
+  Elasticsearch client and server, the database server, or `tsitsishvili/audit-file`.
 - The smallest safe reproduction using synthetic values.
 - The expected and observed redaction, authorization, retention, or failure behavior.
-- Whether data was exposed in Elasticsearch, an application log, a queue payload, or the dashboard.
+- Whether data was exposed in the log store (Elasticsearch, the audit tables or the log files), an application log, a
+  queue payload, or the dashboard.
 
 ## Security Model
 
@@ -47,7 +53,9 @@ to alter application behavior. It:
 
 The consuming application remains responsible for:
 
-- TLS, credentials, network isolation, backups, encryption at rest, and least-privilege Elasticsearch roles.
+- TLS, credentials, network isolation, backups, encryption at rest, and least-privilege access to the log store:
+  Elasticsearch roles, database grants, or the modes of the log directory (see
+  [Database Storage](AUDIT_LOGS.md#database-storage) and [File Storage](AUDIT_LOGS.md#file-storage)).
 - Queue durability, failed-job retention and alerting, and worker supervision.
 - Dashboard authentication and authorization outside the `local` environment.
 - Reviewing every redaction `allow` entry and every clear-text undecodable-body exception.
@@ -55,9 +63,10 @@ The consuming application remains responsible for:
 
 ## Explicit Non-Guarantees
 
-Elastic Audit is not, by itself, a tamper-evident or legally immutable compliance ledger. An administrator with
-Elasticsearch write privileges can alter or delete documents, and a compromised application process can bypass or
-forge application-level logging. Queue dispatch is best-effort and does not provide a transactional outbox guarantee.
+Elastic Audit is not, by itself, a tamper-evident or legally immutable compliance ledger. An administrator who can
+write to the log store (Elasticsearch, the audit tables or the log files) can alter or delete records, and a
+compromised application process can bypass or forge application-level logging. Queue dispatch is best-effort and does
+not provide a transactional outbox guarantee.
 
 Applications requiring evidence-grade immutability should combine the package with restricted append-only
 credentials, independent cluster auditing, immutable backups or write-once storage, and an application-specific

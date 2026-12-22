@@ -82,12 +82,15 @@ These options answer without asking:
 | Option | What it does |
 |---|---|
 | `--http-driver=`, `--activity-driver=` | `elasticsearch`, `database` or `file` for a log set up in this run, fetched if missing |
-| `--storage=` | Installs a storage without using it in this environment; repeat it for more than one |
+| `--storage=` | Installs a storage without making it the default for any log; repeat it for more than one |
 | `--composer=` | Absolute path to the Composer binary to use instead of `composer` from the `PATH` |
 
-A storage given with `--storage=` is not made a log's default, although one this environment already uses stays in use.
-To use it here, name it with `--http-driver=` or `--activity-driver=`, or pick it when asked. A log feature with no
-other installed storage is left without one and listed under "What's left".
+A storage given with `--storage=` is never made a log's default. A log uses it only when `--http-driver=` or
+`--activity-driver=` names it, or when you pick it when asked, and you are asked only when more than one storage is
+available. The exception is the driver a log is already configured for, which is used once it is installed. That is
+`elasticsearch` unless the application set another, so `--http --storage=elasticsearch` on a new application does put
+HTTP logs on Elasticsearch.
+A log feature left without a storage is listed under "What's left".
 
 A non-interactive run without a driver option keeps the driver the application already uses, when it is installed. It
 does not pick a missing storage for the logs, so on the core alone name one:
@@ -107,6 +110,8 @@ php artisan elastic-audit:install --http --activity --http-driver=file --activit
 `--all` adds no package of its own. It sets up Performance and PHP profiles only with a metrics store, and switches the
 MCP server on even without a usable `laravel/mcp`, which is then listed under "What's left". A driver option still
 fetches its storage, and when that brings the Elasticsearch driver, `--all` sets up Performance and PHP profiles too.
+`--all` leaves out Performance and PHP profiles when `--storage=` names the storage that holds them; add `--metrics` to
+set up Performance anyway, or `--profiles` for both.
 
 Composer is run as `composer require`, without `--with-all-dependencies`. If it fails, the installer publishes and
 writes nothing, and prints the command to run by hand. If it succeeds, the setup finishes in a second PHP process,

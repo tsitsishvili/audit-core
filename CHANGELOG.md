@@ -16,13 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   application as it was.
 - A storage checklist in the installer. It offers every first-party storage, with the installed ones ticked, and more
   than one can be picked for different storage per environment.
-- Installer options `--storage=` (install a storage without using it in this environment) and `--composer=` (path to the
-  Composer binary). `--after-fetch=` is internal: the installer sets it when it restarts itself.
+- Installer options `--storage=` (install a storage without making it the default for any log) and `--composer=` (path
+  to the Composer binary). `--after-fetch=` is internal: the installer sets it when it restarts itself. `--env` is
+  handed on to the second process, so both use the same environment file.
+- `elastic-audit:install --all` leaves out Performance and PHP profiles when `--storage=` names the storage that holds
+  them. `--metrics` and `--profiles` still set them up.
 
 ### Changed
 
 - `elastic-audit:install --metrics` and `--profiles` fetch the Elasticsearch driver instead of failing when the metrics
   driver is `elasticsearch` and it has no store.
+- The installer's feature checklist lists Performance and PHP profiles without a metrics store too, when the metrics
+  driver is `elasticsearch`. A checklist run in an application without one now writes both switches,
+  `ELASTIC_AUDIT_METRICS_ENABLED` and `ELASTIC_AUDIT_PROFILES_ENABLED`, to `.env`: `false` unless ticked.
 - An interactive run of the installer asks which storage to install when a chosen activity or HTTP log has no driver
   option, until all three first-party storages are installed.
 - Every run of the installer lists, under "What's left", the enabled log subsystems that nothing stores. A storage

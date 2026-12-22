@@ -12,9 +12,9 @@ file is the equivalent for applications that do not use Boost.
 
 ## What this package does
 
-Elastic Audit records third-party HTTP traffic and actor/model activity in Elasticsearch or a database. It has two
-independent audit subsystems, each with its own storage driver, plus optional application performance metrics that
-need a metrics store (today `tsitsishvili/elastic-audit`, in Elasticsearch):
+Elastic Audit records third-party HTTP traffic and actor/model activity in Elasticsearch, a database or log files. It
+has two independent audit subsystems, each with its own storage driver, plus optional application performance metrics
+that need a metrics store (today `tsitsishvili/elastic-audit`, in Elasticsearch):
 
 | Subsystem       | Entry points                                   | Config                             | Storage                                         |
 | --------------- | ---------------------------------------------- | ---------------------------------- | ----------------------------------------------- |
@@ -38,8 +38,8 @@ needs.
   Activity logs are on by default, so give them a storage too (`--activity --activity-driver=file`) or set
   `ACTIVITY_LOGS_ENABLED=false`.
 - Read `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`,
-  `config/log_elasticsearch.php`, and `config/audit_database.php` (the ones that exist) before changing an integration.
-  **Never edit files under `vendor/`.**
+  `config/log_elasticsearch.php`, `config/audit_database.php`, and `config/audit_file.php` (the ones that exist) before
+  changing an integration. **Never edit files under `vendor/`.**
 - Check `http_logs.driver` and `activity_logs.driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`, both `elasticsearch`
   by default) before touching storage. When choosing: use Elasticsearch for high volume and whenever metrics, profiles
   or the trace page are wanted; use the database driver when the application has no Elasticsearch cluster and a moderate

@@ -1,6 +1,6 @@
 # Audit Logs (Third-Party HTTP)
 
-[Back to Elastic Audit core](README.md) · [Activity Logs](ACTIVITY_LOGS.md)
+[Back to Elastic Audit core](README.md) · [Activity Logs](ACTIVITY_LOGS.md) · [MCP](MCP.md) · [Metrics](METRICS.md)
 
 This guide covers the third-party HTTP audit subsystem: outgoing provider calls, incoming callbacks, latency,
 status codes, entity context, and sanitized request/response payload previews. It is independent from the
@@ -8,11 +8,18 @@ status codes, entity context, and sanitized request/response payload previews. I
 
 ## Project Documents
 
+- [README](README.md): the packages, the installer and the AI agent resources
+- [Activity Logs](ACTIVITY_LOGS.md), [MCP Server](MCP.md) and [Metrics](METRICS.md): the other guides
 - [Agent Guide](AGENTS.md)
 - [Changelog](CHANGELOG.md)
-- [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md)
-- [Contributing](CONTRIBUTING.md)
-- [Coding Standards](CODING_STANDARDS.md)
+- [Security Policy and Threat Model](SECURITY.md)
+- [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md), in the Elasticsearch driver's
+  repository
+- [Contributing](https://github.com/tsitsishvili/audit-core/blob/main/CONTRIBUTING.md)
+- [Coding Standards](https://github.com/tsitsishvili/audit-core/blob/main/CODING_STANDARDS.md)
+- The storage drivers' READMEs: [elastic-audit](https://github.com/tsitsishvili/elastic-audit#readme),
+  [audit-database](https://github.com/tsitsishvili/audit-database#readme) and
+  [audit-file](https://github.com/tsitsishvili/audit-file#readme)
 
 ## Table of Contents
 
@@ -27,6 +34,7 @@ status codes, entity context, and sanitized request/response payload previews. I
 - [What Gets Logged](#what-gets-logged)
 - [Create Elasticsearch Index](#create-elasticsearch-index)
 - [Database Storage](#database-storage)
+- [File Storage](#file-storage)
 - [Logging Outgoing Requests](#logging-outgoing-requests)
 - [Logging Incoming Callbacks](#logging-incoming-callbacks)
 - [Manual Incoming Logging](#manual-incoming-logging)
@@ -71,6 +79,9 @@ status codes, entity context, and sanitized request/response payload previews. I
     php artisan migrate
     ```
 
+   For log files there is nothing to create: the first write makes the directories. Schedule pruning (see
+   [File Storage](#file-storage)).
+
 6. Run a queue worker for the configured logs queue:
 
     ```bash
@@ -81,10 +92,12 @@ status codes, entity context, and sanitized request/response payload previews. I
 
 ## Requirements
 
-- PHP `^8.2`
+- PHP `^8.2`, tested on 8.2 to 8.6. PHP 8.6 needs Laravel 13: on PHP 8.6, Laravel 12 fails as soon as a session
+  starts.
 - Laravel `^12.0 || ^13.0`
 - For the Elasticsearch driver: Elasticsearch 8 or 9, through its PHP client `^8.5 || ^9.0`
 - For the database driver: MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+
+- For the file driver: a directory on a local disk that the queue workers can write to
 - A queue worker, because logs are written through queued jobs
 
 ## Installation
@@ -147,6 +160,12 @@ php artisan vendor:publish --tag=elastic-audit-database   # config/audit_databas
 under one of these tags: `vendor:publish` gives every copy a new date, so publishing them again adds a second copy of
 each migration. The installer checks for an existing copy; a manual publish does not.
 
+The file driver's config is not part of the `elastic-audit` tag either, and the driver works without publishing it:
+
+```bash
+php artisan vendor:publish --tag=audit-file-config   # config/audit_file.php
+```
+
 The public asset copy is optional. Dashboard assets are also served directly from the Composer package through a
 manifest-allowlisted route, so a missing or stale published copy does not break the dashboard.
 
@@ -193,6 +212,9 @@ LOG_ELASTICSEARCH_REPLICAS=1
 
 # With HTTP_LOGS_DRIVER=database instead of the LOG_ELASTICSEARCH_* settings
 AUDIT_DB_CONNECTION=audit
+
+# With HTTP_LOGS_DRIVER=file, only to move the files out of storage/logs/audit
+AUDIT_FILE_PATH=/var/log/my_app/audit
 ```
 
 | Variable                                    | Description                                                                                                                        |
@@ -200,7 +222,7 @@ AUDIT_DB_CONNECTION=audit
 | `APP_NAME`                                  | Application identity indexed on both HTTP and activity documents. Keep it stable and unique when aliases are shared.               |
 | `APP_ENV`                                   | Deployment environment indexed with the application identity.                                                                      |
 | `HTTP_LOGS_ENABLED`                         | Set to `true` to enable logging.                                                                                                   |
-| `HTTP_LOGS_DRIVER`                          | Storage driver for HTTP logs: `elasticsearch` (default), `database` or `file`. See [Database Storage](#database-storage).         |
+| `HTTP_LOGS_DRIVER`                          | Storage driver for HTTP logs: `elasticsearch` (default), `database` or `file`. See [Database Storage](#database-storage) and [File Storage](#file-storage). |
 | `HTTP_LOGS_QUEUE`                           | Queue name for log jobs.                                                                                                           |
 | `HTTP_LOGS_JOB_TRIES`                       | Attempts for each queued HTTP log job.                                                                                             |
 | `HTTP_LOGS_JOB_BACKOFF`                     | Comma-separated retry backoff seconds for HTTP log jobs.                                                                           |
@@ -231,6 +253,7 @@ AUDIT_DB_CONNECTION=audit
 | `LOG_ELASTICSEARCH_CONNECT_TIMEOUT`         | Seconds to wait for a connection. Unset waits without limit.                                                                      |
 | `LOG_ELASTICSEARCH_TIMEOUT`                 | Seconds to wait for a response. Unset waits without limit; prune commands wait for the whole delete.                              |
 | `AUDIT_DB_CONNECTION`                       | Database driver only: the connection from `config/database.php` that holds the audit tables. Unset uses the default connection.  |
+| `AUDIT_FILE_PATH`                           | File driver only: the directory that holds the log files. Unset uses `storage/logs/audit`.                                        |
 
 On the Elasticsearch driver, the package writes to aliases based on `LOG_ELASTICSEARCH_INDEX_PREFIX`. When that
 variable is absent, the `APP_NAME` fallback is slugged (for example, `Example App` becomes `example_app`); an explicit
@@ -304,7 +327,8 @@ The subsystem `index_alias` / `index_alias_write` defaults are `null`; package r
 canonical `log_elasticsearch.index_prefix`. The lifecycle policy name is derived the same way when it is `null`. Set a
 non-empty value only for an intentional override.
 
-`log_elasticsearch.php` ships with the Elasticsearch driver, and the database driver ignores it.
+`log_elasticsearch.php` ships with the Elasticsearch driver, and the other drivers ignore it. The
+[elastic-audit README](https://github.com/tsitsishvili/elastic-audit#configuration) lists its connection settings.
 
 ### `audit_database.php`
 
@@ -316,6 +340,16 @@ the migrations).
 | `connection`           | `AUDIT_DB_CONNECTION` | Connection that holds the audit tables. `null` uses the application's default connection.         |
 | `tables.http_logs`     | `audit_http_logs`     | HTTP log table. The migrations read this name, so change it before running them.                  |
 | `tables.activity_logs` | `audit_activity_logs` | Activity log table, read the same way.                                                            |
+
+### `audit_file.php`
+
+Ships with the file driver. Publish it with `--tag=audit-file-config`.
+
+| Key                     | Default              | Description                                                                                             |
+|-------------------------|----------------------|---------------------------------------------------------------------------------------------------------|
+| `path`                  | `storage/logs/audit` | Directory that holds the files, in `http/` and `activity/`. Controlled by `AUDIT_FILE_PATH`.            |
+| `permissions.directory` | `0700`               | Mode of the directories the driver creates. Directories that already exist keep their mode.             |
+| `permissions.file`      | `0600`               | Mode of the files the driver creates. Files that already exist keep their mode.                         |
 
 ## Register Application Enums
 
@@ -447,7 +481,9 @@ of one audited `PendingRequest` so retries sample together.
 
 This section applies to the Elasticsearch driver, which provides these commands. When HTTP logs use another driver,
 `http-logs:create-index` and `http-logs:rollover` print that there is no Elasticsearch index and exit 0, so a deploy
-script that runs them keeps passing. See [Database Storage](#database-storage) for the database driver.
+script that runs them keeps passing. See [Database Storage](#database-storage) for the database driver and
+[File Storage](#file-storage) for the file driver. The connection settings, the full command list and the
+Elasticsearch health checks are in the [elastic-audit README](https://github.com/tsitsishvili/elastic-audit#readme).
 
 Create the physical index and attach read/write aliases:
 
@@ -511,8 +547,9 @@ Every run, whether or not it rolls over, also removes the write alias from old i
 Use the health command during deploys or runbooks. It checks each subsystem's configured driver: that an installed
 package provides it, then the store itself. On Elasticsearch it validates cluster reachability, aliases and write-index
 topology, the current write-index and index-template mappings, Elasticsearch names, and lifecycle configuration; on the
-database driver, the checks are listed under [Database Storage](#database-storage). For every driver it also checks the
-HTTP enum classes and the queue retry and body-capture options:
+database driver, the checks are listed under [Database Storage](#database-storage), and on the file driver under
+[File Storage](#file-storage). For every driver it also checks the HTTP enum classes and the queue retry and
+body-capture options:
 
 ```bash
 php artisan elastic-audit:health
@@ -528,22 +565,23 @@ unavailable instead of failing.
 
 The default command checks feature-specific configuration and aliases only for enabled subsystems. Use `--all` only
 when aliases for disabled subsystems have also been provisioned and should be checked: it additionally verifies their
-alias existence and write-index topology (or, on the database driver, their tables), but does not require their unused
-enum, queue, retention, or body-capture configuration to be valid.
+alias existence and write-index topology (or, on the database driver, their tables, and on the file driver, their
+directories), but does not require their unused enum, queue, retention, or body-capture configuration to be valid.
 
 ## Database Storage
 
-The database driver (`tsitsishvili/audit-database`, included in `tsitsishvili/elastic-audit`) stores HTTP logs and
-activity logs in MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+. SQLite is for tests and small apps.
-Elasticsearch is recommended for high volume, and performance monitoring needs it whichever driver the logs use.
+The database driver ([`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme), a package
+of its own) stores HTTP logs and activity logs in MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+. SQLite is
+for tests and small apps. Elasticsearch is recommended for high volume, and performance monitoring needs it whichever
+driver the logs use.
 
 ### Database setup
 
 `php artisan elastic-audit:install --http --http-driver=database` does steps 1 and 2 for HTTP logs, apart from
 `AUDIT_DB_CONNECTION` (add `--activity --activity-driver=database` for activity logs), and asks before it runs the
-migrations. Set `AUDIT_DB_CONNECTION` before running it, and schedule pruning (step 3) yourself. With both
-drivers installed, its storage question may list the database before Elasticsearch and set them up in that order; the result is
-the same. By hand:
+migrations. Set `AUDIT_DB_CONNECTION` before running it, and schedule pruning (step 3) yourself. With more than one
+driver installed, its storage question may list the database before Elasticsearch and set them up in that order; the
+result is the same. By hand:
 
 1. Choose the driver per subsystem in `.env`:
 
@@ -613,7 +651,7 @@ only the migrations the application doesn't have yet.
 
 ### Differences from Elasticsearch
 
-The dashboards and the MCP tools read the same records from either driver. These details differ:
+The dashboards and the MCP tools read the same records from every driver. On the database driver these details differ:
 
 - **Filters follow the database collation.** Laravel's default MySQL and MariaDB collation (`utf8mb4_unicode_ci`)
   matches filter values case-insensitively and ignores trailing spaces. On PostgreSQL, filters match exactly, but
@@ -634,10 +672,90 @@ The dashboards and the MCP tools read the same records from either driver. These
 - **Overview windows.** The overview refuses a window of more than 65,536 buckets (Elasticsearch has the same limit
   through `search.max_buckets`), a range whose start is after its end, and an `app.timezone` whose UTC offset is not a
   whole number of quarter hours. The dashboard then shows its generic "Failed to query the audit log store" error.
-- **No trace page.** The trace page and ID search belong to the performance dashboard, which needs the Elasticsearch
-  driver. Find related rows with the `request_id` and `trace_id` filters on the HTTP and activity lists. Without
-  performance monitoring, a record carries a trace ID only when an incoming `traceparent` header or the log context
-  supplies one.
+- **The trace page has no spans.** Trace search and the trace page stay available while the performance dashboard is
+  enabled, and show a trace's HTTP and activity rows. Its timed spans, the Performance pages and profiles need a
+  metrics store, which today is the Elasticsearch driver (see the [Metrics Guide](METRICS.md)). The `request_id` and
+  `trace_id` filters on the HTTP and activity lists find related rows too. Without performance monitoring, a record
+  carries a trace ID only when an incoming `traceparent` header or the log context supplies one.
+
+## File Storage
+
+The file driver ([`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme), a package of its own)
+stores HTTP logs and activity logs in daily JSON Lines files, with no database tables and no Elasticsearch. It suits a
+small application on one server, or one whose files another tool collects. For more than a few thousand records a day,
+or more than one server, use the database or Elasticsearch driver.
+
+### File setup
+
+`php artisan elastic-audit:install --http --http-driver=file` writes the driver to `.env`, publishes
+`config/audit_file.php` and creates the log directories (add `--activity --activity-driver=file` for activity logs).
+It does not schedule pruning. By hand:
+
+1. Choose the driver per subsystem in `.env`:
+
+    ```dotenv
+    HTTP_LOGS_DRIVER=file
+    ACTIVITY_LOGS_DRIVER=file
+    ```
+
+   Activity logs are on by default, so a file-only install sets `ACTIVITY_LOGS_DRIVER=file` or
+   `ACTIVITY_LOGS_ENABLED=false`. Otherwise activity writes look for the Elasticsearch driver and fail.
+
+2. Schedule pruning daily. Nothing else deletes expired records:
+
+    ```php
+    use Illuminate\Support\Facades\Schedule;
+
+    Schedule::command('http-logs:prune')->daily();
+    Schedule::command('activity-logs:prune')->daily();
+    ```
+
+3. Check the result, as the user the queue workers run as, because they write the files:
+
+    ```bash
+    php artisan elastic-audit:health
+    ```
+
+### Files
+
+Each record is one line of JSON, the same document the other drivers store, in the file of the UTC day of its
+`@timestamp`:
+
+```text
+storage/logs/audit/
+  http/2026-12-16.jsonl
+  activity/2026-12-16.jsonl
+```
+
+`AUDIT_FILE_PATH` moves the directory. Keep it on a local disk and out of the public directory. The driver creates its
+directories with mode `0700` and its files with `0600`; `audit_file.permissions` sets other modes, for a dashboard that
+runs as a different user from the queue workers. Files are only appended to, so a retried job adds a line and reads use
+the last one. The [audit-file README](https://github.com/tsitsishvili/audit-file#the-files) has the details.
+
+### File retention and pruning
+
+`http-logs:prune` and `activity-logs:prune` rewrite the files that hold expired records and delete the ones left empty.
+A record with no `retention_days` is kept forever. Do not rotate the files with logrotate: pruning replaces the need.
+
+### File health
+
+On the file driver, `elastic-audit:health` checks that each log directory is a writable directory, or can be created by
+the first write, and that it is no more open than `audit_file.permissions.directory` allows. It also reminds you to
+schedule the prune command.
+
+### Differences from the other drivers
+
+The dashboards and the MCP tools work, with these limits (see the
+[audit-file README](https://github.com/tsitsishvili/audit-file#limits)):
+
+- **One server.** Each server reads and writes its own files, so the dashboard on one server does not show another
+  server's records.
+- **Reads scan files.** A search or overview reads every file in its date range, and all of them without a range, so it
+  slows down as the files grow. Narrow the date range.
+- **Filter lists cover 7 days.** The filter dropdowns list values from the latest 7 days that have a file. An older
+  value can still be filtered by typing it in the URL or through the MCP tools.
+- **The trace page has no spans.** As on the database driver, the trace page shows HTTP and activity rows only;
+  metrics, profiles and the Performance pages need the Elasticsearch driver.
 
 ## Logging Outgoing Requests
 
@@ -1011,8 +1129,8 @@ Run pruning manually:
 php artisan http-logs:prune
 ```
 
-Schedule it in the consuming application. On the database driver this is required: a database has no lifecycle
-policy, so nothing else deletes old rows.
+Schedule it in the consuming application. On the database and file drivers this is required: neither has a lifecycle
+policy, so nothing else deletes old records.
 
 ```php
 use Illuminate\Support\Facades\Schedule;
@@ -1024,7 +1142,8 @@ The command prints how many records it deleted. It exits with a non-zero status 
 CI, cron, and monitoring detect incomplete retention work instead of treating it as "nothing to prune." On
 Elasticsearch it composite-pages every distinct retention value and fails when a search times out, has failed shards,
 or a `delete_by_query` request reports timeout, version conflicts, or per-item failures. On the database driver it
-deletes expired rows in batches (see [Database retention and pruning](#database-retention-and-pruning)).
+deletes expired rows in batches (see [Database retention and pruning](#database-retention-and-pruning)). On the file
+driver it rewrites the files that hold expired records (see [File retention and pruning](#file-retention-and-pruning)).
 
 ## Redaction Notes
 
@@ -1172,15 +1291,17 @@ If `HTTP_LOGS_QUEUE=logs`, run:
 php artisan queue:work --queue=logs
 ```
 
-The same applies to the database driver. Also check that `HTTP_LOGS_DRIVER` names the store you are looking in, and
-restart the workers (`php artisan queue:restart`) after changing it.
+The same applies to the database and file drivers. Also check that `HTTP_LOGS_DRIVER` names the store you are looking
+in, and restart the workers (`php artisan queue:restart`) after changing it. On the file driver, the workers write the
+files, so the dashboard must run on the same server and be allowed to read them.
 
 ### Storage driver is not provided
 
 `php artisan elastic-audit:health` reports that HTTP or activity logs use a storage driver "which no installed package
 provides". The driver defaults to `elasticsearch`, so an application with only `tsitsishvili/audit-database` must set
-`HTTP_LOGS_DRIVER=database` and `ACTIVITY_LOGS_DRIVER=database`, or disable the subsystem. Otherwise install the
-package for that driver.
+`HTTP_LOGS_DRIVER=database` and `ACTIVITY_LOGS_DRIVER=database`, or disable the subsystem; with only
+`tsitsishvili/audit-file`, set both to `file`. Otherwise install the package for that driver, by hand or with
+`php artisan elastic-audit:install` (see the [installer](README.md#installer)).
 
 ### Audit table is missing
 
@@ -1314,10 +1435,11 @@ Run only feature tests:
 vendor/bin/phpunit --testsuite Feature
 ```
 
-The database driver's tests use an in-memory SQLite database. To run them against a server, set `AUDIT_TEST_DB` to
-`mysql`, `mariadb` or `pgsql` and describe the server with `AUDIT_TEST_DB_HOST`, `AUDIT_TEST_DB_PORT`,
-`AUDIT_TEST_DB_DATABASE`, `AUDIT_TEST_DB_USERNAME` and `AUDIT_TEST_DB_PASSWORD`. The tests drop and recreate only the
-audit tables in that database.
+The tests here run against in-memory stores. Each driver's own tests are in its repository. The database driver's
+tests, in [audit-database](https://github.com/tsitsishvili/audit-database), use an in-memory SQLite database. To run
+them against a server, set `AUDIT_TEST_DB` to `mysql`, `mariadb` or `pgsql` and describe the server with
+`AUDIT_TEST_DB_HOST`, `AUDIT_TEST_DB_PORT`, `AUDIT_TEST_DB_DATABASE`, `AUDIT_TEST_DB_USERNAME` and
+`AUDIT_TEST_DB_PASSWORD`. The tests drop and recreate only the audit tables in that database.
 
 Useful checks before opening a merge request:
 
@@ -1432,7 +1554,8 @@ The package writes documents to the read alias configured as `index_alias` in
 `config/http_logs.php` (defaults to `{prefix}_http_logs`).
 
 This section applies to the Elasticsearch driver. On the database driver, query the `audit_http_logs` table: its
-columns hold the filter fields, and `document` holds each full record as JSON text. To search whichever driver is
+columns hold the filter fields, and `document` holds each full record as JSON text. On the file driver, read the day's
+file under `storage/logs/audit/http`: each line is one record as JSON. To search whichever driver is
 configured, resolve `Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore` and call
 `search($filters, $page, $perPage)` with the dashboard's filter keys, such as `provider`, `entity_id` and `from`.
 

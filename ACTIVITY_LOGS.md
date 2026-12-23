@@ -1,17 +1,26 @@
 # Activity Logs
 
-[Back to Elastic Audit core](README.md) · [Audit Logs](AUDIT_LOGS.md)
+[Back to Elastic Audit core](README.md) · [Audit Logs](AUDIT_LOGS.md) · [MCP](MCP.md) · [Metrics](METRICS.md)
 
 This guide is independent from the [Audit Logs](AUDIT_LOGS.md) subsystem and can be enabled on its own, with its own
 storage driver.
 
 ## Project Documents
 
+- [README](README.md): the packages, the installer and the AI agent resources
+- [Audit Logs](AUDIT_LOGS.md): installation, the storage drivers, queues, redaction and troubleshooting, shared with
+  this subsystem
+- [MCP Server](MCP.md) and [Metrics](METRICS.md): the other guides
 - [Agent Guide](AGENTS.md)
 - [Changelog](CHANGELOG.md)
-- [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md)
-- [Contributing](CONTRIBUTING.md)
-- [Coding Standards](CODING_STANDARDS.md)
+- [Security Policy and Threat Model](SECURITY.md)
+- [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md), in the Elasticsearch driver's
+  repository
+- [Contributing](https://github.com/tsitsishvili/audit-core/blob/main/CONTRIBUTING.md)
+- [Coding Standards](https://github.com/tsitsishvili/audit-core/blob/main/CODING_STANDARDS.md)
+- The storage drivers' READMEs: [elastic-audit](https://github.com/tsitsishvili/elastic-audit#readme),
+  [audit-database](https://github.com/tsitsishvili/audit-database#readme) and
+  [audit-file](https://github.com/tsitsishvili/audit-file#readme)
 
 ## Table of Contents
 
@@ -30,10 +39,10 @@ storage driver.
 ## Overview
 
 An independent subsystem for recording **what actors did or changed** — user actions and Eloquent model
-changes — stored in a dedicated Elasticsearch index or database table. It is fully decoupled from the HTTP logger: the
-two share only the service provider and, when both use it, the storage connection. Each has its own config, storage
-driver, DTOs, job, commands, and dashboard, so activity logs can live in a database while HTTP logs stay in
-Elasticsearch, or the other way round.
+changes — stored in a dedicated Elasticsearch index, a database table or daily log files. It is fully decoupled from
+the HTTP logger: the two share only the service provider and, when both use it, the storage connection. Each has its
+own config, storage driver, DTOs, job, commands, and dashboard, so activity logs can live in a database while HTTP logs
+stay in Elasticsearch, or the other way round.
 
 ### How It Works
 
@@ -44,7 +53,7 @@ ActivityLogger::record()
 → ActivityLogData (immutable DTO) 
 → LogActivityJob (queued)
 → ActivityLogStore (the activity_logs.driver)
-→ Elasticsearch write alias, or the audit_activity_logs table
+→ Elasticsearch write alias, the audit_activity_logs table, or the day's activity/*.jsonl file
 ```
 
 Capture never throws and is gated by `activity_logs.enabled`. Writes happen asynchronously on the configured queue.
@@ -101,8 +110,10 @@ return [
 On the Elasticsearch driver it reuses the existing `log_elasticsearch.php` connection — activity logs are never written
 to the product-search cluster. On the database driver it uses the `audit_database.connection` (`AUDIT_DB_CONNECTION`)
 and the `audit_activity_logs` table; see [Database Storage](AUDIT_LOGS.md#database-storage) for its setup and how it
-differs from Elasticsearch. Activity logs are on by default and default to `elasticsearch`, so an application with only
-the database driver installed sets `ACTIVITY_LOGS_DRIVER=database` or `ACTIVITY_LOGS_ENABLED=false`.
+differs from Elasticsearch. On the file driver it writes one file per UTC day under `storage/logs/audit/activity`
+(`AUDIT_FILE_PATH` moves the directory); see [File Storage](AUDIT_LOGS.md#file-storage) for its setup and its limits.
+Activity logs are on by default and default to `elasticsearch`, so an application with only the database or the file
+driver installed sets `ACTIVITY_LOGS_DRIVER` to `database` or `file`, or sets `ACTIVITY_LOGS_ENABLED=false`.
 
 Source identity uses Laravel's existing `config('app.name')` and `config('app.env')` values. Give every application
 that writes to shared aliases a stable, unique `APP_NAME`.
@@ -136,8 +147,9 @@ Relevant environment variables:
 ### Create the Activity Index
 
 This applies to the Elasticsearch driver. On the database driver, publish and run the migrations instead
-(`php artisan vendor:publish --tag=elastic-audit-database`, then `php artisan migrate`). When activity logs use another
-driver, `activity-logs:create-index` and `activity-logs:rollover` print that there is no Elasticsearch index and exit 0.
+(`php artisan vendor:publish --tag=elastic-audit-database`, then `php artisan migrate`). On the file driver there is
+nothing to create: the first write makes the directory. When activity logs use another driver,
+`activity-logs:create-index` and `activity-logs:rollover` print that there is no Elasticsearch index and exit 0.
 
 ```bash
 php artisan activity-logs:create-index
@@ -386,10 +398,11 @@ If an activity is recorded while an HTTP request with a W3C `traceparent` header
 `service.*`, `execution.*`, `event_id`, `action`, `actor`, and `entity` are indexed. `changes` and `metadata` are stored
 but **not indexed** (`enabled: false`) because their keys are caller-defined. The database driver stores the same
 record in its `document` column and copies the filter fields into their own columns, so `changes` and `metadata` cannot
-be filtered there either.
+be filtered there either. The file driver writes the same record as one line of JSON.
 
 The document's Elasticsearch `_id` is the `event_id` ULID itself, and the database driver keeps `event_id` unique, so
-retried queue jobs overwrite the same record instead of creating duplicates.
+retried queue jobs overwrite the same record instead of creating duplicates. The file driver only appends: a retried
+job adds a line, and reads use the last line of an `event_id`.
 
 ### Activity Dashboard
 
@@ -405,6 +418,8 @@ When `activity_logs.dashboard.enabled` is true, the dashboard is served under th
 
 The pages read through the configured driver. On the database driver, the overview's counts and top lists differ from
 Elasticsearch in small ways listed under [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch).
+On the file driver, every page reads the files of the days it covers; see
+[Differences from the other drivers](AUDIT_LOGS.md#differences-from-the-other-drivers).
 
 Access is gated by the same authorization callback as the HTTP dashboard:
 
@@ -433,9 +448,11 @@ Deletes records older than their own `retention_days` value and prints how many 
 null, so this command ignores them. On Elasticsearch, ILM is independent: when
 `LOG_ELASTICSEARCH_LIFECYCLE_DELETE_ENABLED=true`, it deletes whole indexes without inspecting document retention.
 
-On the database driver, schedule the command daily. A database has no lifecycle policy, so nothing else deletes old
-rows. It deletes the rows whose `expires_at` has passed in batches, and never rows kept forever (see
-[Database retention and pruning](AUDIT_LOGS.md#database-retention-and-pruning)):
+On the database and file drivers, schedule the command daily. Neither has a lifecycle policy, so nothing else deletes
+old records. On the database driver it deletes the rows whose `expires_at` has passed in batches, and never rows kept
+forever (see [Database retention and pruning](AUDIT_LOGS.md#database-retention-and-pruning)). On the file driver it
+rewrites the files that hold expired records and deletes the ones left empty (see
+[File retention and pruning](AUDIT_LOGS.md#file-retention-and-pruning)):
 
 ```php
 use Illuminate\Support\Facades\Schedule;
@@ -465,8 +482,9 @@ settings when lifecycle is enabled before `activity-logs:create-index` runs.
 
 Use `php artisan elastic-audit:health` to check the configured driver: on Elasticsearch, cluster reachability,
 canonical names, aliases and write-index topology, write-index and template mappings, and lifecycle state; on the
-database driver, the connection, the table and its columns. It also checks job retry options. Add `--json` for one
-machine-readable result that retains the command's success/failure exit code.
+database driver, the connection, the table and its columns; on the file driver, that the log directory can be written
+and is no more open than configured. It also checks job retry options. Add `--json` for one machine-readable result
+that retains the command's success/failure exit code.
 For high-volume replays, `LogActivityBatchJob` accepts a list of `ActivityLogData` DTOs. On Elasticsearch it indexes
 them through the bulk API, and bulk responses with per-item Elasticsearch failures are treated as job failures, even
 when Elasticsearch returns HTTP 200. On the database driver it upserts them in chunks.

@@ -22,6 +22,12 @@
             document.documentElement.classList.toggle('ea-sidebar-hidden', localStorage.getItem('ea_sidebar') === 'hidden');
         })();
 
+        // Rows with data-href open their detail page; links and controls inside a row keep their own action.
+        document.addEventListener('click', (event) => {
+            const row = event.target.closest('tr[data-href]');
+            if (row && ! event.target.closest('a, button, input, select, label')) window.location.assign(row.dataset.href);
+        });
+
         window.eaToggleSidebar = function () {
             const hidden = document.documentElement.classList.toggle('ea-sidebar-hidden');
             localStorage.setItem('ea_sidebar', hidden ? 'hidden' : 'shown');

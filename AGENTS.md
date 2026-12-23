@@ -7,7 +7,7 @@ uses it with a storage driver, `tsitsishvili/elastic-audit` (Elasticsearch), `ts
 `tsitsishvili/audit-file`, which the installer can fetch.
 
 If the application uses [Laravel Boost](https://laravel.com/docs/boost), the same guidance is delivered automatically —
-see [With Laravel Boost](README.md#with-laravel-boost). This
+see [With Laravel Boost](https://github.com/tsitsishvili/audit-core/blob/main/README.md#with-laravel-boost). This
 file is the equivalent for applications that do not use Boost.
 
 ## What this package does
@@ -42,21 +42,28 @@ needs.
   changing an integration. **Never edit files under `vendor/`.**
 - Check `http_logs.driver` and `activity_logs.driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`, both `elasticsearch`
   by default) before touching storage. When choosing: use Elasticsearch for high volume and whenever metrics, profiles
-  or the trace page are wanted; use the database driver when the application has no Elasticsearch cluster and a moderate
-  volume, with `AUDIT_DB_CONNECTION` naming a dedicated connection so audit writes never share the application's
-  transactions or load. **Never change the driver of a subsystem that already holds logs unless asked:** records are
-  not moved between stores. Activity logs are on by default, so a database-only install sets
-  `ACTIVITY_LOGS_DRIVER=database` or `ACTIVITY_LOGS_ENABLED=false`.
+  or the spans on the trace page are wanted; use the database driver when the application has no Elasticsearch cluster
+  and a moderate volume, with `AUDIT_DB_CONNECTION` naming a dedicated connection so audit writes never share the
+  application's transactions or load; use the file driver (`tsitsishvili/audit-file`) only for a small application on
+  one server, because each server reads and writes its own files and every read scans them. **Never change the driver
+  of a subsystem that already holds logs unless asked:** records are not moved between stores. Activity logs are on by
+  default, so an install without the Elasticsearch driver sets `ACTIVITY_LOGS_DRIVER` to `database` or `file`, or sets
+  `ACTIVITY_LOGS_ENABLED=false`.
 - On the database driver, publish the migrations once (`--tag=elastic-audit-database`) and run `php artisan migrate`;
   publishing them again adds duplicate migration files. **Schedule `http-logs:prune` and `activity-logs:prune` daily on
-  the database driver:** a database has no lifecycle policy, so nothing else deletes expired rows.
-- **Metrics, profiles and the trace page need a metrics store**: the Elasticsearch package
+  the database and file drivers:** neither has a lifecycle policy, so nothing else deletes expired records.
+- On the file driver, keep `AUDIT_FILE_PATH` (default `storage/logs/audit`) on a local disk and out of the public
+  directory. The queue workers write the files, so the dashboard must run on the same server and be allowed to read
+  them; widen `audit_file.permissions` only when it runs as another user. Do not rotate or edit the files; pruning
+  replaces the need.
+- **Metrics, profiles and the spans on the trace page need a metrics store**: the Elasticsearch package
   (`tsitsishvili/elastic-audit`) is the only one so far, whichever driver the logs use. The store is chosen by
   `ELASTIC_AUDIT_METRICS_DRIVER` (`elastic_audit_metrics.driver`, default `elasticsearch`; not
   `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the profiler extension). With no store registered, performance monitoring
-  is off, its dashboard routes do not exist and `elastic-audit:health` reports an error. A database-only install has
-  none of them; find related rows there with the `request_id` and `trace_id` filters. The guide is
-  [METRICS.md](METRICS.md).
+  is off, the Performance pages do not exist and `elastic-audit:health` reports an error when metrics are enabled.
+  Trace search and the trace page stay and show HTTP and activity rows only, so a database-only or file-only install
+  can still follow a trace; the `request_id` and `trace_id` filters find related rows too. The guide is
+  [METRICS.md](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md).
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent configuration and single-request verbs stay available.
   Do not use Laravel `pool()` / `batch()` for audited calls: they create separate pending requests without the package
@@ -108,16 +115,18 @@ needs.
   `log_elasticsearch.lifecycle.delete_enabled=false` and an updated policy. Finite values must be `1`–`32767`.
 - The optional MCP server (`laravel/mcp`, `ELASTIC_AUDIT_MCP_ENABLED`) is read-only and gated by
   `ElasticAuditMcp::auth(fn (Request $request, string $source): bool)`, which is separate from `Dashboard::auth`. Without
-  a callback only the `local` environment is allowed. Never reuse dashboard access for it, never add write tools, and
-  never enable `include_http_bodies` without being asked. Its tools work with every driver; `explain_trace` includes
-  spans only when metrics are on. Its route logs people in through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else
-  the app's `api` guard, else `sanctum`); keep an auth middleware on it, and name only guards that `config/auth.php`
-  defines. See [MCP.md](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md).
+  a callback only the `local` environment is allowed, and the callback allows only by returning `true` itself. Never
+  reuse dashboard access for it, never add write tools, and never enable `include_http_bodies` without being asked. Its
+  tools work with every driver; `explain_trace` includes spans only when metrics are on. Its route logs people in
+  through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else the app's `api` guard, else `sanctum`); keep an auth
+  middleware on it, and name only guards that `config/auth.php` defines. Set `ELASTIC_AUDIT_MCP_TOKEN_ABILITY` (for
+  example `mcp:use`) so that only tokens issued for MCP are accepted. See
+  [MCP.md](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md).
 - After infrastructure or config changes, run `php artisan elastic-audit:health`. It checks the configured driver of
-  each subsystem: the Elasticsearch connection, aliases and mappings, or the database connection, tables and columns.
-  Add `--json` for deployment automation. Use `--all` only when aliases or tables for disabled subsystems have also
-  been provisioned and should be checked. On Elasticsearch, install the lifecycle policy before creating indexes on a
-  fresh environment.
+  each subsystem: the Elasticsearch connection, aliases and mappings, the database connection, tables and columns, or
+  the log directories and their permissions. Add `--json` for deployment automation. Use `--all` only when aliases,
+  tables or directories for disabled subsystems have also been provisioned and should be checked. On Elasticsearch,
+  install the lifecycle policy before creating indexes on a fresh environment.
 
 ## Log an outgoing provider request
 
@@ -212,7 +221,16 @@ php artisan migrate
 php artisan elastic-audit:health
 ```
 
-Then schedule the prune commands daily in the application:
+With the file driver (`HTTP_LOGS_DRIVER=file`, `ACTIVITY_LOGS_DRIVER=file`) there is nothing to create; the first
+write makes the directories:
+
+```bash
+php artisan vendor:publish --tag=elastic-audit      # config + enum stubs
+php artisan vendor:publish --tag=audit-file-config  # config/audit_file.php, only to change the path or the modes
+php artisan elastic-audit:health                    # as the user the queue workers run as
+```
+
+On the database and file drivers, then schedule the prune commands daily in the application:
 
 ```php
 Schedule::command('http-logs:prune')->daily();
@@ -228,25 +246,40 @@ are enabled. Configure dashboard authorization with `Dashboard::auth(...)` befor
 
 - Assert that disabled configurations are no-ops.
 - Use `Bus::fake()` and assert `LogHttpRequestJob`, `LogActivityJob`, `LogMetricBatchJob`, or `LogProfileJob` dispatch
-  instead of requiring Elasticsearch or an audit database.
+  instead of requiring Elasticsearch, an audit database or log files.
 - Use Laravel HTTP fakes for provider responses while exercising the audited `PendingRequest`.
 - Test callback attribute mapping, especially invalid or absent enum values. Direct middleware unit tests must invoke
   `terminate()` for successful callbacks; full Laravel HTTP tests do this through the kernel.
 - Test new redaction rules with representative camelCase, kebab-case, and snake_case keys.
-- Run `php artisan elastic-audit:health` only where the configured store (the logs cluster or the audit database) is
-  reachable. Add `--all` only when provisioned aliases or tables for disabled subsystems should also be checked.
+- Run `php artisan elastic-audit:health` only where the configured store (the logs cluster, the audit database or the
+  log directory) is reachable. Add `--all` only when provisioned aliases, tables or directories for disabled subsystems
+  should also be checked.
 
 ## Deeper reference
 
-These guides live in this repository:
+These guides live in the `tsitsishvili/audit-core` repository and ship next to this file in
+`vendor/tsitsishvili/audit-core/`:
 
 - [Audit Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md) — configuration
-  reference, database storage, redaction, sampling, dashboards, troubleshooting.
+  reference, [database storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#database-storage),
+  [file storage](https://github.com/tsitsishvili/audit-core/blob/main/AUDIT_LOGS.md#file-storage), redaction, sampling,
+  dashboards, troubleshooting.
 - [Activity Logs Guide](https://github.com/tsitsishvili/audit-core/blob/main/ACTIVITY_LOGS.md) — activity config,
   manual logging, the `ActivityLoggable` trait, dashboard.
 - [MCP Guide](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md) — the read-only MCP server.
 - [Metrics Guide](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md) — performance monitoring and profiles.
 - [README](https://github.com/tsitsishvili/audit-core/blob/main/README.md) — configuration, the installer and AI agent
   resources.
+- [Security Policy and Threat Model](https://github.com/tsitsishvili/audit-core/blob/main/SECURITY.md) — what the
+  package protects and what stays the application's responsibility.
+
+Each storage driver documents its own setup in its repository:
+
 - [elastic-audit README](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md) — the Elasticsearch driver:
-  connection, commands, health checks and the metrics store.
+  connection, commands, health checks and the metrics store. Its
+  [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md) covers upgrades from 6.x and
+  earlier.
+- [audit-database README](https://github.com/tsitsishvili/audit-database/blob/main/README.md) — the database driver:
+  connection, tables and migrations.
+- [audit-file README](https://github.com/tsitsishvili/audit-file/blob/main/README.md) — the file driver: the files,
+  their permissions and its limits.

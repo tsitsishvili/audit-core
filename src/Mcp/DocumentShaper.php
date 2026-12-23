@@ -7,12 +7,42 @@ namespace Tsitsishvili\ElasticAudit\Mcp;
 use Illuminate\Support\Arr;
 
 /**
- * Reduces stored log documents to what an AI client may see: no internal IDs,
- * no full URLs, headers or bodies unless asked, and no SQL statements.
+ * Reduces stored log documents to the fields an AI client may see. Every shape is a list of
+ * fields, so one that a driver or a later schema adds stays out until it is listed here. No
+ * internal IDs or SQL statements, no headers or bodies unless asked, and the full URL only in
+ * the detail of one HTTP entry.
  */
 final class DocumentShaper
 {
     public const TRUNCATED = '…[truncated]';
+
+    /** What get_event returns of an HTTP entry: these fields and, of each object, these members. */
+    private const HTTP_DETAIL = [
+        '@timestamp'     => true,
+        'event_id'       => true,
+        'schema_version' => true,
+        'request_id'     => true,
+        'service'        => ['name', 'environment'],
+        'execution'      => ['type', 'name', 'action'],
+        'provider'       => true,
+        'event_type'     => true,
+        'direction'      => true,
+        'user_id'        => true,
+        'attempt'        => true,
+        'success'        => true,
+        'retention_days' => true,
+        'trace'          => ['id', 'span_id', 'traceparent'],
+        'http'           => ['method', 'url', 'host', 'path', 'status_code', 'status_class', 'latency_ms', 'timed_out'],
+        'entity'         => ['type', 'id'],
+        'external'       => ['id'],
+        'error'          => ['class', 'message'],
+    ];
+
+    /** The headers and bodies, as stored after redaction: added only when elastic_audit_mcp.include_http_bodies is on. */
+    private const HTTP_BODIES = [
+        'request'  => ['headers', 'body', 'body_preview', 'body_hash', 'body_truncated'],
+        'response' => ['headers', 'body', 'body_preview', 'body_hash', 'body_truncated'],
+    ];
 
     /** @param array<string, mixed> $doc */
     public static function activity(array $doc): array
@@ -36,13 +66,19 @@ final class DocumentShaper
     /** @param array<string, mixed> $doc */
     public static function httpDetail(array $doc, bool $withBodies): array
     {
-        unset($doc['_id']);
+        $listed = self::HTTP_DETAIL + ($withBodies ? self::HTTP_BODIES : []);
+        $detail = [];
 
-        if (! $withBodies) {
-            unset($doc['request'], $doc['response']);
+        // In the stored order. A field that is not listed is left out, whoever added it.
+        foreach ($doc as $field => $value) {
+            $members = $listed[$field] ?? null;
+
+            if ($members !== null) {
+                $detail[$field] = is_array($members) ? Arr::only(is_array($value) ? $value : [], $members) : $value;
+            }
         }
 
-        return $doc;
+        return $detail;
     }
 
     /** @param array<string, mixed> $row a TraceTimeline row */

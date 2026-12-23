@@ -18,7 +18,8 @@ use Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp;
 /**
  * Holds the callback that decides who may read each source through MCP.
  *
- * Independent of dashboard access. By default only the local environment is allowed:
+ * Independent of dashboard access. By default only the local environment is allowed. The callback
+ * allows a source by returning true; any other value, or an exception, is a denial:
  *
  *   ElasticAuditMcp::auth(fn ($request, $source) => $request->user()?->isAdmin() === true);
  */
@@ -81,16 +82,25 @@ final class ElasticAuditMcp
     public static function allows(Request $request, string $source): bool
     {
         try {
-            if (! self::captured($source)) {
+            if (! self::captured($source) || ! self::tokenAllowed($request)) {
                 return false;
             }
 
+            // Only true allows: a callback that returns the user, or a Gate response that denies, is truthy too.
             return self::$authUsing !== null
-                ? (bool) (self::$authUsing)($request, $source)
+                ? (self::$authUsing)($request, $source) === true
                 : App::environment('local');
         } catch (Throwable) {
             return false;
         }
+    }
+
+    /** The ability or scope every caller's token must carry (elastic_audit_mcp.token_ability), or null for none. */
+    public static function tokenAbility(): ?string
+    {
+        $ability = config('elastic_audit_mcp.token_ability');
+
+        return is_string($ability) && trim($ability) !== '' ? trim($ability) : null;
     }
 
     /**
@@ -184,6 +194,20 @@ final class ElasticAuditMcp
         }
 
         return ['guards' => array_values(array_unique($guards)), 'problems' => $problems];
+    }
+
+    /** Sanctum and Passport both answer through tokenCan(); a user without it carries no token to check. */
+    private static function tokenAllowed(Request $request): bool
+    {
+        $ability = self::tokenAbility();
+
+        if ($ability === null) {
+            return true;
+        }
+
+        $user = $request->user();
+
+        return is_object($user) && method_exists($user, 'tokenCan') && $user->tokenCan($ability) === true;
     }
 
     /** The same lookup Laravel's AuthManager makes before it throws "Auth guard [...] is not defined". */

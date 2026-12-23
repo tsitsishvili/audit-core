@@ -1,12 +1,20 @@
 # Elastic Audit core
 
+[![Tests](https://github.com/tsitsishvili/audit-core/actions/workflows/tests.yml/badge.svg)](https://github.com/tsitsishvili/audit-core/actions/workflows/tests.yml)
+[![Latest version](https://img.shields.io/packagist/v/tsitsishvili/audit-core)](https://packagist.org/packages/tsitsishvili/audit-core)
+[![License](https://img.shields.io/packagist/l/tsitsishvili/audit-core)](LICENSE)
+
 `tsitsishvili/audit-core` is the core of Elastic Audit: HTTP and
 activity audit logging for Laravel with redaction, queued writes, dashboards and an optional MCP server. It does not
 store anything itself. Records go to a storage driver, a package installed next to it:
 
-- [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit) for Elasticsearch
-- [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database) for MySQL, MariaDB, PostgreSQL or SQLite
-- [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file) for daily JSON Lines files on one server
+| Driver | Package | Stores logs in | Setup guide |
+|---|---|---|---|
+| `elasticsearch` | [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#readme) | Elasticsearch 8 or 9. Also the metrics and profile store behind [performance monitoring](METRICS.md) | [Create Elasticsearch Index](AUDIT_LOGS.md#create-elasticsearch-index) |
+| `database` | [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme) | MySQL, MariaDB, PostgreSQL or SQLite | [Database Storage](AUDIT_LOGS.md#database-storage) |
+| `file` | [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme) | Daily JSON Lines files on one server | [File Storage](AUDIT_LOGS.md#file-storage) |
+
+The guides are listed under [Documentation](#documentation).
 
 ## Install
 
@@ -26,7 +34,8 @@ composer require tsitsishvili/audit-database
 # or: composer require tsitsishvili/audit-file
 ```
 
-Each driver requires `tsitsishvili/audit-core`, so requiring the driver installs the core.
+Each driver requires `tsitsishvili/audit-core`, so requiring the driver installs the core. Requirements, the manual
+steps and the full configuration reference are in the [Audit Logs guide](AUDIT_LOGS.md#requirements).
 
 ## Configuration
 
@@ -56,8 +65,10 @@ php artisan vendor:publish --tag=elastic-audit-mcp        # config/elastic_audit
 
 The driver is one of `elasticsearch`, `database` or `file`, chosen per subsystem. It is set in `.env`, so environments
 can differ (log files locally and Elasticsearch in production, for example), as long as the package of the driver an
-environment names is installed there. The config files hold more keys (job retries, body limits, redaction); see them
-for the full list.
+environment names is installed there. The config files hold more keys (job retries, body limits, redaction); the
+[configuration reference](AUDIT_LOGS.md#configuration-reference) and the
+[activity configuration](ACTIVITY_LOGS.md#activity-configuration) list them, the
+[MCP guide](MCP.md#configuration-reference) lists the MCP server's, and each driver's README lists its own.
 
 ## Installer
 
@@ -197,15 +208,44 @@ Published files are copies. Re-run the command with `--force` after upgrading th
 > skill and prefers it over the package's own copy. Either keep the published copy refreshed with `--force`, or delete
 > it and let Boost read the skill straight from the package.
 
-## More
+## Documentation
 
-- [Installer](#installer) and [AI agents](#ai-agents)
-- [Audit Logs](AUDIT_LOGS.md) and [Activity Logs](ACTIVITY_LOGS.md): the guides for HTTP and activity logs
-- [MCP](MCP.md): the read-only MCP server
-- [Metrics](METRICS.md): application performance monitoring, the Performance dashboard and profiles
-- [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md)
-- [Elastic Audit](https://github.com/tsitsishvili/elastic-audit#readme): the Elasticsearch driver, its metrics store
-  and the upgrade notes
+Guides in this repository:
+
+- [Audit Logs](AUDIT_LOGS.md): third-party HTTP logs. Installation, the configuration reference, enums, outgoing
+  requests and incoming callbacks, queues, the dashboard, pruning, redaction, sampling and troubleshooting. It also
+  holds the storage guides: [Elasticsearch](AUDIT_LOGS.md#create-elasticsearch-index),
+  [database](AUDIT_LOGS.md#database-storage) and [files](AUDIT_LOGS.md#file-storage).
+- [Activity Logs](ACTIVITY_LOGS.md): manual logging, the `ActivityLoggable` trait, the document shape and the activity
+  dashboard.
+- [MCP](MCP.md): the optional read-only MCP server for AI assistants.
+- [Metrics](METRICS.md): application performance monitoring, the Performance dashboard, traces and profiles.
+- [Agent Guide](AGENTS.md): the rules and examples for AI coding agents; see [AI agents](#ai-agents).
+- [Installer](#installer): the options of `php artisan elastic-audit:install`.
+
+The storage drivers, each in its own repository:
+
+- [elastic-audit](https://github.com/tsitsishvili/elastic-audit#readme): the Elasticsearch connection, the index and
+  lifecycle commands, the health checks and the
+  [metrics store](https://github.com/tsitsishvili/elastic-audit#performance-monitoring-storage). It also holds the
+  [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md) from 6.x and earlier.
+- [audit-database](https://github.com/tsitsishvili/audit-database#readme): the connection, the tables and the
+  migrations.
+- [audit-file](https://github.com/tsitsishvili/audit-file#readme): the files, their permissions and the driver's
+  [limits](https://github.com/tsitsishvili/audit-file#limits).
+
+Project documents:
+
+- [Changelog](CHANGELOG.md)
+- [Security Policy and Threat Model](SECURITY.md)
+- [Contributing](https://github.com/tsitsishvili/audit-core/blob/main/CONTRIBUTING.md)
+- [Coding Standards](https://github.com/tsitsishvili/audit-core/blob/main/CODING_STANDARDS.md)
+
+## Versioning
+
+Releases follow [Semantic Versioning](https://semver.org) and are published as Git tags. `tsitsishvili/audit-core`,
+`tsitsishvili/audit-database` and `tsitsishvili/audit-file` are on their own 1.x lines; `tsitsishvili/elastic-audit` is
+on 7.x. Each driver's `composer.json` names the core versions it works with, so Composer keeps the set compatible.
 
 ## License
 

@@ -1,5 +1,8 @@
 # MCP Server
 
+[Back to Elastic Audit core](README.md) · [Audit Logs](AUDIT_LOGS.md) · [Activity Logs](ACTIVITY_LOGS.md) ·
+[Metrics](METRICS.md)
+
 Elastic Audit can expose its audit trail to AI assistants through a read-only [Model Context Protocol](https://modelcontextprotocol.io)
 server, built on [`laravel/mcp`](https://laravel.com/docs/mcp). An authorised person can ask Claude or ChatGPT things like
 "what changed on order 4521 last week?" or "show me everything that happened in trace `4bf9…`" and get answers from the
@@ -7,7 +10,9 @@ activity log, the HTTP log and the metrics traces.
 
 The server is optional and off by default. It never writes to your log store and has no tool that changes data. The
 tools work with every storage driver: they read HTTP and activity logs through the driver each subsystem uses, from
-Elasticsearch or a database. Metrics traces need the Elasticsearch driver with performance monitoring on.
+Elasticsearch, a database or log files. Metrics traces need the Elasticsearch driver
+([`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#readme)) with
+[performance monitoring](METRICS.md) on.
 
 > **Read this before you enable it.** Whatever a tool returns is sent to the AI vendor behind the assistant the person
 > is using. See [Data leaves your application](#data-leaves-your-application).
@@ -76,7 +81,14 @@ How access is decided:
   `metrics` source.
 - Without a callback, only the `local` environment is allowed. Everywhere else the answer is no. There is no
   allow-by-default.
-- A callback that throws counts as a denial. It never turns into a server error.
+- Access is per source, not per record. A person allowed to read `activity` reads every activity entry: of every
+  tenant, customer and user the application logs. The tools cannot limit someone to their own tenant, so in a
+  multi-tenant application allow only people who may see all of it.
+- The callback allows a source only by returning `true`. Anything else is a denial, including a truthy value such as
+  `1`, the user or a `Gate::inspect()` response. A callback that throws is a denial too; it never turns into a server
+  error.
+- With `ELASTIC_AUDIT_MCP_TOKEN_ABILITY` set, the person's token must carry that ability before the callback is asked.
+  See [Accept only tokens issued for MCP](#accept-only-tokens-issued-for-mcp).
 - Tools are registered per person. A person who may read no source for a tool does not see that tool at all. A tool that
   spans sources (`get_event`, `explain_trace`, `list_filter_values`) answers only from the sources the person may read.
   `explain_trace` and `list_filter_values` report the unavailable sources under `hidden`; `get_event` refuses a source
@@ -139,17 +151,6 @@ Mcp::oauthRoutes();
 
 Follow the `laravel/mcp` documentation for the authorization view Passport needs.
 
-Requiring Passport's `mcp:use` scope is optional. To make the server accept only tokens that carry it, add the
-`scope` middleware:
-
-```php
-'middleware' => [\Tsitsishvili\ElasticAudit\Http\Middleware\AuthenticateMcp::class, 'scope:mcp:use', 'throttle:60,1'],
-```
-
-`Mcp::oauthRoutes()` registers the `mcp:use` scope with Passport, and the `scope` middleware alias must be registered
-in your application (Passport's scope middleware; see the Passport documentation for its class). If you call `Passport::tokensCan([...])` yourself, include `mcp:use` in the list, because that call
-replaces the registered scopes.
-
 Developer tools such as Claude Code can use a personal token instead. In an application that has Sanctum and no `api`
 guard, `AuthenticateMcp` already uses `sanctum`, so Sanctum tokens work without a change. Where both guards exist, set
 `ELASTIC_AUDIT_MCP_GUARD=sanctum`.
@@ -161,6 +162,32 @@ that `config/auth.php` defines: Laravel answers every request with a server erro
 Set `middleware` to `[]` only if you know what you are doing. With nobody logged in, the default gate denies every
 source outside `local`, so no tool is registered. Your own `auth` callback sees a request without a user and is
 responsible for refusing it.
+
+### Accept only tokens issued for MCP
+
+By default any token the route's guard accepts logs the person in, including one issued to a mobile app or to another
+integration. If such a token of an administrator leaks, its holder can read the audit trail through this server. To
+accept only tokens meant for it, name the ability (Sanctum) or scope (Passport) they must carry:
+
+```dotenv
+ELASTIC_AUDIT_MCP_TOKEN_ABILITY=mcp:use
+```
+
+The package asks the user's `tokenCan()`, which Sanctum and Passport both provide. It asks before your callback, and
+in `local` too. A person whose token lacks the ability sees no tools, and so does a user whose model has no
+`tokenCan()`.
+
+- **Passport:** `Mcp::oauthRoutes()` registers the `mcp:use` scope and advertises it to assistants that connect
+  through that flow. If you call `Passport::tokensCan([...])` yourself, include `mcp:use` in the list, because that
+  call replaces the registered scopes.
+- **Sanctum:** issue the token with the ability: `$user->createToken('claude-code', ['mcp:use'])`. A token created
+  without abilities has `*` and passes every check, so the setting helps only if your other tokens name their own
+  abilities.
+
+`php artisan elastic-audit:health` says when no ability is required. You can require the scope with middleware
+instead, `'scope:mcp:use'` for Passport or `'abilities:mcp:use'` for Sanctum, placed after `AuthenticateMcp`; your
+application must register that alias. A token without the scope is then refused with an error instead of seeing no
+tools.
 
 ## Connect an assistant
 
@@ -196,7 +223,10 @@ whoever runs the assistant) to be read by the model. Audit logs can hold persona
 All tools are read-only. Dates are ISO-8601 strings (`2026-12-01` or `2026-12-01T09:30:00`). Times without an offset are read in the application timezone; include the offset (for example `Z`) to be exact. A bare `to` date covers
 the whole day, and `from` must not be after `to`. Filters are exact matches, and string filters are at most 200
 characters. On the database driver, matching follows the database collation, which ignores case on MySQL and MariaDB
-by default (see [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch)). `per_page` defaults to 25 and is at most 50; `page` starts at 1.
+by default (see [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch)). On the file driver, a
+search reads every file in its date range, so give `from` and `to` (see
+[Differences from the other drivers](AUDIT_LOGS.md#differences-from-the-other-drivers)). `per_page` defaults to 25 and
+is at most 50; `page` starts at 1.
 
 ### `search_activity`
 
@@ -220,7 +250,7 @@ Arguments, all optional: `provider`, `event_type`, `direction` (`incoming` or `o
 
 Sources: `activity`, `http`. One entry by its `event_id`, as returned by the search tools.
 
-Arguments: `source` (`activity` or `http`, required), `event_id` (required). An entry that does not exist answers `found: false`; a source the person may not read is refused. For `http` it returns the full stored entry, including `http.url`, minus the `request` and `response` blocks (headers and bodies) unless `include_http_bodies` is `true`.
+Arguments: `source` (`activity` or `http`, required), `event_id` (required). An entry that does not exist answers `found: false`; a source the person may not read is refused. For `http` it returns the entry's stored fields, including `http.url`, without the `request` and `response` blocks (headers and bodies) unless `include_http_bodies` is `true`. A field the package does not list, such as one a custom storage driver adds, is left out.
 
 ### `explain_trace`
 
@@ -244,11 +274,15 @@ to avoid guessing names.
 ## Limits
 
 - `per_page` is at most 50, and `page * per_page` is at most 10,000.
+- `throttle:60,1` in the default middleware counts only requests that logged in. Laravel runs authentication before
+  `throttle`, whatever their order in the list, so a request without a valid token is refused before it is counted.
+  Limit those at the web server or proxy if you need to.
 - `explain_trace` returns at most 50 activity or HTTP rows per source and 200 spans. When it cuts, the source appears
   under `truncated` with the real total.
 - Strings in results are cut at 2,048 bytes and end with `…[truncated]`.
-- Errors from the log store, Elasticsearch or a database, come back as one generic message ("Elastic Audit could not
-  read its log store. Try again later."). The exception goes to the Laravel log, not to the assistant.
+- Errors from the log store, whether Elasticsearch, a database or log files, come back as one generic message
+  ("Elastic Audit could not read its log store. Try again later."). The exception goes to the Laravel log, not to the
+  assistant.
 
 ## Audit trail of MCP use
 
@@ -262,6 +296,9 @@ Every tool call that reaches the tool is audited, including failed ones. Calls r
 | actor         | the authenticated user (actor type `guest` if there is none)                              |
 | `success`     | `false` when the call failed                                                              |
 | `metadata`    | `arguments`, `result_count`, `hidden_sources` and `client` (the assistant's client name)  |
+
+`client` is the name the assistant's client gives itself. Nothing verifies it, so read it as a hint. Control and
+format characters are removed and the name is cut at 100 bytes.
 
 You will find these in the activity dashboard. If activity logs are off, the same data goes to the Laravel log
 instead. MCP tools never return `elastic_audit.mcp.*` records, so an assistant cannot read or reason about how MCP is
@@ -284,6 +321,7 @@ Two things to know:
 | `enabled`             | `ELASTIC_AUDIT_MCP_ENABLED`, `false` | Register the route. Needs `laravel/mcp`.                                 |
 | `path`                | `mcp/elastic-audit`                 | Route path.                                                              |
 | `guard`               | `ELASTIC_AUDIT_MCP_GUARD`, empty    | The guard `AuthenticateMcp` uses. Empty: `api` if defined, else `sanctum`. |
+| `token_ability`       | `ELASTIC_AUDIT_MCP_TOKEN_ABILITY`, empty | The ability or scope a token must carry. Empty: any token of the guard. |
 | `middleware`          | `[AuthenticateMcp::class, 'throttle:60,1']` | Middleware around the route. Your application owns login.        |
 | `include_http_bodies` | `ELASTIC_AUDIT_MCP_INCLUDE_HTTP_BODIES`, `false` | Let `get_event` return HTTP request and response bodies.    |
 
@@ -293,6 +331,8 @@ Two things to know:
   `php artisan elastic-audit:health`.
 - **The assistant connects but sees no tools.** No source is both captured and allowed for that person. Check the
   capture flags and your `ElasticAuditMcp::auth` callback. Outside `local`, nothing is allowed until you register one.
+  The callback must return `true` itself, not a truthy value such as `1`. With `ELASTIC_AUDIT_MCP_TOKEN_ABILITY` set,
+  the token must carry that ability.
 - **Only some tools appear.** That is intended: tools follow the sources the person may read.
 - **500 with `Auth guard [api] is not defined.`** The middleware names a guard that `config/auth.php` does not define.
   A config published with 6.1.0 or 6.1.1 lists `auth:api`, which fails this way in an application that logs in with
@@ -302,5 +342,5 @@ Two things to know:
   `sanctum` guard. Set `ELASTIC_AUDIT_MCP_GUARD` to a guard from `config/auth.php`.
 - **401 when connecting.** The token is not one the route's guard accepts (`elastic-audit:health` shows which guard that
   is), the guard is not backed by Passport for Claude and ChatGPT, or the OAuth routes are missing from `routes/ai.php`.
-- **"Elastic Audit could not read its log store."** Elasticsearch or the audit database failed. The cause is in the
-  Laravel log; `php artisan elastic-audit:health` checks the configured drivers.
+- **"Elastic Audit could not read its log store."** Elasticsearch or the audit database failed, or the log files
+  could not be read. The cause is in the Laravel log; `php artisan elastic-audit:health` checks the configured drivers.

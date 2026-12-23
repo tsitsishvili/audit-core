@@ -10,6 +10,7 @@ use Tsitsishvili\ElasticAudit\Storage\ActivityLogOverview;
 use Tsitsishvili\ElasticAudit\Storage\ActivityLogOverviewBucket;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
 class ActivityDashboardStoreTest extends TestCase
@@ -60,6 +61,28 @@ class ActivityDashboardStoreTest extends TestCase
             ->assertOk()
             ->assertSee('Failed to query the audit log store. Check the application log for details.')
             ->assertDontSee('elastic.internal');
+    }
+
+    public function test_overview_ignores_an_array_valued_window(): void
+    {
+        $this->useStore(new InMemoryActivityLogStore);
+
+        $this->get(route('activity-logs.overview', ['range' => 'custom', 'from' => ['x'], 'to' => ['y']], false))
+            ->assertOk()
+            ->assertDontSee('Storage error');
+    }
+
+    public function test_list_rows_open_the_detail_page_through_data_href(): void
+    {
+        $store = new InMemoryActivityLogStore;
+        $store->write(LogDataFactory::activity(['eventId' => 'evt-1']));
+        $this->useStore($store);
+
+        $this->get(route('activity-logs.logs.index', [], false))
+            ->assertOk()
+            ->assertSee('data-href="'.route('activity-logs.logs.show', 'evt-1', false).'"', false)
+            ->assertDontSee('onclick="window.location', false)
+            ->assertDontSee('event.stopPropagation', false);
     }
 
     private function useStore(ActivityLogStore $store): void

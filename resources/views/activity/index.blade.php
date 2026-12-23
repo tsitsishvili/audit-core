@@ -234,20 +234,20 @@
                             $executionName = data_get($log, 'execution.name');
                         @endphp
                         <tr class="cursor-pointer align-top transition hover:bg-indigo-50/50 dark:hover:bg-slate-900/60"
-                            onclick="window.location='{{ route('activity-logs.logs.show', $log['event_id'] ?? $log['_id'], false) }}'">
+                            data-href="{{ route('activity-logs.logs.show', $log['event_id'] ?? $log['_id'], false) }}">
                             <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400" title="{{ $ts }}">
                                 {{ $fmtTs($ts) }}
                             </td>
                             <td class="px-4 py-3 text-xs">
                                 @if ($service)
-                                    <a href="{{ $withParams(['service' => $service]) }}" onclick="event.stopPropagation()" class="font-medium hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $service }}</a>
+                                    <a href="{{ $withParams(['service' => $service]) }}" class="font-medium hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $service }}</a>
                                 @else
                                     <span class="text-slate-400">—</span>
                                 @endif
                                 <div class="font-mono text-slate-400">
                                     {{ data_get($log, 'execution.type') ?: '—' }}
                                     @if ($executionName)
-                                        · <a href="{{ $withParams(['execution_name' => $executionName]) }}" onclick="event.stopPropagation()" class="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $executionName }}</a>
+                                        · <a href="{{ $withParams(['execution_name' => $executionName]) }}" class="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $executionName }}</a>
                                     @endif
                                 </div>
                             </td>

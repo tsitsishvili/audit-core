@@ -10,6 +10,7 @@ use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Storage\HttpLogOverview;
 use Tsitsishvili\ElasticAudit\Storage\HttpLogOverviewBucket;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
 class HttpLogDashboardStoreTest extends TestCase
@@ -82,6 +83,28 @@ class HttpLogDashboardStoreTest extends TestCase
             ->assertOk()
             ->assertSee('Failed to query the audit log store. Check the application log for details.')
             ->assertDontSee('elastic.internal');
+    }
+
+    public function test_overview_ignores_an_array_valued_window(): void
+    {
+        $this->useStore(new InMemoryHttpLogStore);
+
+        $this->get(route('http-logs.overview', ['range' => 'custom', 'from' => ['x'], 'to' => ['y']], false))
+            ->assertOk()
+            ->assertDontSee('Storage error');
+    }
+
+    public function test_log_rows_open_the_detail_page_through_data_href(): void
+    {
+        $store = new InMemoryHttpLogStore;
+        $store->write(LogDataFactory::http(['eventId' => 'evt-1']));
+        $this->useStore($store);
+
+        $this->get(route('http-logs.logs.index', [], false))
+            ->assertOk()
+            ->assertSee('data-href="'.route('http-logs.logs.show', 'evt-1', false).'"', false)
+            ->assertDontSee('onclick="window.location', false)
+            ->assertDontSee('event.stopPropagation', false);
     }
 
     private function storeWithBucketP95(?float $first, ?float $second): InMemoryHttpLogStore

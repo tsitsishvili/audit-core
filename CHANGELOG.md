@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- PHP 8.6 is supported and tested in CI. It needs Laravel 13: on PHP 8.6, Laravel 12 (through 12.78.0) fails as soon
+  as a session starts, so CI leaves out the lowest-dependencies run there. The `^8.2` constraint already allowed
+  PHP 8.6, and no code needed to change.
 - A [File Storage](AUDIT_LOGS.md#file-storage) section in the Audit Logs guide: setup, the files, retention and
   pruning, the health checks and how the file driver differs from the others, with the `audit_file.php` keys in the
   configuration reference.

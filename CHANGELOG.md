@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The MCP tools `summarize_http_logs` and `summarize_activity` count the HTTP log and the activity log for a time
+  window instead of listing them: totals and failures, for HTTP also timeouts, status classes, directions, latency and
+  the top providers, for activity the top actions and actor types, and with `timeline` the counts per hour or day.
+  They work on every storage driver without a driver update. Without `from` and `to` they cover the last 24 hours. A
+  window is at most 3,660 days, and at most 92 days with a timeline. See [MCP Server](MCP.md#tools).
+- Test kit: `HttpLogStoreContractTest` and `ActivityLogStoreContractTest` each gained
+  `test_overview_counts_only_what_the_filters_keep`, which a custom store that extends them now runs.
+  `InMemoryHttpLogStore` and `InMemoryActivityLogStore` record the filters of each `overview()` call in
+  `$overviewCalls`.
+
 ## [1.3.0] - 2026-12-24
 
 ### Added

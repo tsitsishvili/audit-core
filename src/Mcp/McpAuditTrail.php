@@ -21,6 +21,9 @@ final class McpAuditTrail
 
     public const ENTITY_TYPE = 'elastic_audit_mcp';
 
+    /** The client names itself and nothing validates the name, so it is kept short. */
+    public const CLIENT_NAME_MAX_BYTES = 100;
+
     public function __construct(private readonly ActivityLogger $logger) {}
 
     /**
@@ -35,7 +38,7 @@ final class McpAuditTrail
             'arguments'      => $arguments,
             'result_count'   => $count,
             'hidden_sources' => $hidden,
-            'client'         => $client,
+            'client'         => self::clientName($client),
         ];
 
         if (! ElasticAuditMcp::captured(DashboardAccess::ACTIVITY)) {
@@ -50,6 +53,17 @@ final class McpAuditTrail
             metadata: $metadata,
             success: $success,
         );
+    }
+
+    /**
+     * The name without control and format characters (line breaks, direction overrides), cut on a character
+     * boundary. Null when nothing printable is left; preg_replace answers null for invalid UTF-8.
+     */
+    private static function clientName(?string $client): ?string
+    {
+        $name = trim((string) preg_replace('/\p{C}+/u', ' ', (string) $client));
+
+        return $name === '' ? null : mb_strcut($name, 0, self::CLIENT_NAME_MAX_BYTES, 'UTF-8');
     }
 
     /** @return array{string, int|string|null} */

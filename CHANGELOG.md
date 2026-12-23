@@ -16,8 +16,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pruning, the health checks and how the file driver differs from the others, with the `audit_file.php` keys in the
   configuration reference.
 
+### Security
+
+- The MCP access callback allows a source only by returning `true`. A truthy value that is not `true` was accepted
+  before, so a callback that returned the user, or a `Gate::inspect()` response that denied, let everyone it was asked
+  about read that source. A callback that returns `1` or another truthy value must now return a boolean; until it
+  does, those people see no tools.
+- `elastic_audit_mcp.token_ability` (`ELASTIC_AUDIT_MCP_TOKEN_ABILITY`, empty by default) names an ability (Sanctum)
+  or scope (Passport) the caller's token must carry, for example `mcp:use`. Without it, any token the route's guard
+  accepts works on the MCP route, including one issued for another purpose. `elastic-audit:health` says when no
+  ability is required, and names the ability when one is. See
+  [Accept only tokens issued for MCP](MCP.md#accept-only-tokens-issued-for-mcp).
+- The client name in the MCP audit record, which the client reports about itself, is stored without control and
+  format characters and cut at 100 bytes. It had no limit.
+- The MCP tool `get_event` returns an HTTP entry through a list of fields, like the other tools, instead of
+  everything but `_id`, `request` and `response`. The fields the package stores are all listed, so its answers are
+  unchanged; a field a custom storage driver adds is no longer sent to the assistant.
+
 ### Changed
 
+- `elastic-audit:health` says what an MCP route without auth middleware means: unless another middleware logs people
+  in, the route answers without a login.
+- The MCP guide says that access is per source and not per record or tenant, and that the route's `throttle` counts
+  only requests that logged in.
 - Rows of the HTTP and activity lists open their detail page through a `data-href` attribute and one shared listener
   in the layout, instead of an inline `onclick` handler built from the row URL. The links inside a row no longer carry
   an inline `onclick` either. Applications that published the views with `elastic-audit-views` keep the inline

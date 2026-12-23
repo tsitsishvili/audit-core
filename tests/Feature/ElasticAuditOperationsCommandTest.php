@@ -84,6 +84,64 @@ class ElasticAuditOperationsCommandTest extends TestCase
             ->assertFailed();
     }
 
+    public function test_health_names_the_risk_of_an_mcp_route_without_auth_middleware(): void
+    {
+        config(['elastic_audit_mcp.enabled' => true, 'elastic_audit_mcp.middleware' => ['throttle:60,1']]);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('MCP: elastic_audit_mcp.middleware has no auth middleware, so only ElasticAuditMcp::auth() decides who gets in. Unless another middleware in that list logs people in, the route answers without a login.')
+            ->doesntExpectOutputToContain('MCP: any token')
+            ->expectsOutputToContain('MCP: server registered at /mcp/elastic-audit.');
+    }
+
+    public function test_health_says_that_any_token_of_the_guard_is_enough(): void
+    {
+        config(['elastic_audit_mcp.enabled' => true, 'auth.guards.sanctum' => ['driver' => 'session', 'provider' => 'users']]);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('MCP: any token the sanctum guard accepts works here. Set ELASTIC_AUDIT_MCP_TOKEN_ABILITY (for example mcp:use) to accept only tokens issued for MCP.')
+            ->expectsOutputToContain('MCP: server registered at /mcp/elastic-audit (auth guard: sanctum).');
+    }
+
+    public function test_health_names_the_required_token_ability(): void
+    {
+        config([
+            'elastic_audit_mcp.enabled'       => true,
+            'elastic_audit_mcp.token_ability' => 'mcp:use',
+            'auth.guards.sanctum'             => ['driver' => 'session', 'provider' => 'users'],
+        ]);
+
+        $this->artisan('elastic-audit:health')
+            ->doesntExpectOutputToContain('MCP: any token')
+            ->expectsOutputToContain('MCP: server registered at /mcp/elastic-audit (auth guard: sanctum; token ability: mcp:use).');
+    }
+
+    /** @return array<string, array{string}> */
+    public static function scopeMiddleware(): array
+    {
+        return [
+            'Passport scope'     => ['scope:mcp:use'],
+            'Passport scopes'    => ['scopes:mcp:use'],
+            'Sanctum abilities'  => ['abilities:mcp:use'],
+            'Sanctum ability'    => ['ability:mcp:use'],
+            'a middleware class' => ['Laravel\\Sanctum\\Http\\Middleware\\CheckAbilities:mcp:use'],
+        ];
+    }
+
+    #[DataProvider('scopeMiddleware')]
+    public function test_health_leaves_out_the_token_note_when_middleware_checks_the_scope(string $middleware): void
+    {
+        config([
+            'elastic_audit_mcp.enabled'    => true,
+            'elastic_audit_mcp.middleware' => [AuthenticateMcp::class, $middleware, 'throttle:60,1'],
+            'auth.guards.sanctum'          => ['driver' => 'session', 'provider' => 'users'],
+        ]);
+
+        $this->artisan('elastic-audit:health')
+            ->doesntExpectOutputToContain('MCP: any token')
+            ->expectsOutputToContain('MCP: server registered at /mcp/elastic-audit (auth guard: sanctum).');
+    }
+
     public function test_health_fails_when_service_name_is_empty(): void
     {
         config(['app.name' => '']);

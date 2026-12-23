@@ -75,11 +75,13 @@ logs and activity logs are independent subsystems with separate configuration, q
   before creating HTTP, activity, or enabled metrics indexes on a fresh environment.
 - The optional MCP server (`laravel/mcp`, `ELASTIC_AUDIT_MCP_ENABLED`) is read-only and gated by
   `ElasticAuditMcp::auth(fn (Request $request, string $source): bool)`, which is separate from `Dashboard::auth`. Without
-  a callback only the `local` environment is allowed. Never reuse dashboard access for it, never add write tools, and
-  never enable `include_http_bodies` without being asked. Its tools work with every driver; `explain_trace` includes
-  spans only when metrics are on. Its route logs people in through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else
-  the app's `api` guard, else `sanctum`); keep an auth middleware on it, and name only guards that `config/auth.php`
-  defines. See https://github.com/tsitsishvili/audit-core/blob/main/MCP.md.
+  a callback only the `local` environment is allowed, and the callback allows only by returning `true` itself. Never
+  reuse dashboard access for it, never add write tools, and never enable `include_http_bodies` without being asked. Its
+  tools work with every driver; `explain_trace` includes spans only when metrics are on. Its route logs people in
+  through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else the app's `api` guard, else `sanctum`); keep an auth
+  middleware on it, and name only guards that `config/auth.php` defines. Set `ELASTIC_AUDIT_MCP_TOKEN_ABILITY` (for
+  example `mcp:use`) so that only tokens issued for MCP are accepted. See
+  https://github.com/tsitsishvili/audit-core/blob/main/MCP.md.
 - Finite `retentionDays` values must be `1`–`32767`; use `retainForever: true` for a permanent event and never pass both.
   Permanent documents are ignored by prune commands, but permanent storage on Elasticsearch also requires
   `log_elasticsearch.lifecycle.delete_enabled=false` because ILM deletes whole indexes independently.

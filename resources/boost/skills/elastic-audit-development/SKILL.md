@@ -43,8 +43,9 @@ surrounding request behavior or exposing sensitive data.
    that already holds logs unless asked: records are not moved between stores.
 6. When applications share aliases, confirm each one has a stable, unique `APP_NAME`. Source identity and execution
    origin are indexed and snapshotted before queue dispatch.
-7. Read `vendor/tsitsishvili/audit-core/AUDIT_LOGS.md`, `ACTIVITY_LOGS.md` or `MCP.md` when the task needs details
-   beyond this workflow. Do not edit files under `vendor/`.
+7. Read `vendor/tsitsishvili/audit-core/AUDIT_LOGS.md`, `ACTIVITY_LOGS.md`, `MCP.md` or `METRICS.md` when the task
+   needs details beyond this workflow, and the `README.md` of the installed driver under `vendor/tsitsishvili/` for
+   its storage. Do not edit files under `vendor/`.
 
 ## Log outgoing provider requests
 
@@ -171,12 +172,16 @@ when the domain needs a more specific origin.
 ## Configure operations
 
 Choose a storage driver per subsystem. Elasticsearch suits high volume and is the only metrics store so far, so metrics,
-profiles and the trace page need the Elasticsearch package (`tsitsishvili/elastic-audit`); the metrics store is chosen
-by `ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`), not the profiler `ELASTIC_AUDIT_PROFILES_DRIVER`. With no
-store, performance monitoring is off and health reports an error. The database driver suits applications without an
-Elasticsearch cluster and with moderate volume; point `AUDIT_DB_CONNECTION` at a dedicated connection so audit writes never share the application's
-transactions or load. Activity logs are on by default, so a database-only install sets `ACTIVITY_LOGS_DRIVER=database`
-or `ACTIVITY_LOGS_ENABLED=false`.
+profiles and the spans on the trace page need the Elasticsearch package (`tsitsishvili/elastic-audit`); the metrics
+store is chosen by `ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`), not the profiler
+`ELASTIC_AUDIT_PROFILES_DRIVER`. With no store, performance monitoring is off, health reports an error when metrics are
+enabled, and the trace page shows HTTP and activity rows only. The database driver (`tsitsishvili/audit-database`)
+suits applications without an Elasticsearch cluster and with moderate volume; point `AUDIT_DB_CONNECTION` at a
+dedicated connection so audit writes never share the application's transactions or load. The file driver
+(`tsitsishvili/audit-file`) suits only a small application on one server: each server reads and writes its own daily
+JSON Lines files under `AUDIT_FILE_PATH` (default `storage/logs/audit`), and every read scans them. Activity logs are
+on by default, so an install without the Elasticsearch driver sets `ACTIVITY_LOGS_DRIVER` to `database` or `file`, or
+sets `ACTIVITY_LOGS_ENABLED=false`.
 
 For a fresh Elasticsearch environment, apply infrastructure in this order:
 
@@ -198,10 +203,14 @@ php artisan migrate
 php artisan elastic-audit:health
 ```
 
+For the file driver there is nothing to create: the first write makes the directories. Schedule the same two prune
+commands daily, keep the directory on a local disk and out of the public directory, and run the health command as the
+user the queue workers run as, because they write the files.
+
 The plain health command validates enabled subsystems against their configured driver: Elasticsearch aliases and
-mappings, or the database connection, tables and columns. Add `--json` for deployment automation. Use `--all` only
-when aliases or tables for disabled subsystems have also been provisioned and should be checked. Keep a worker running
-for
+mappings, the database connection, tables and columns, or the log directories and their permissions. Add `--json` for
+deployment automation. Use `--all` only when aliases, tables or directories for disabled subsystems have also been
+provisioned and should be checked. Keep a worker running for
 `HTTP_LOGS_QUEUE`, `ACTIVITY_LOGS_QUEUE`, `ELASTIC_AUDIT_METRICS_QUEUE`, and `ELASTIC_AUDIT_PROFILES_QUEUE` when the
 respective subsystems are enabled; capture dispatches jobs rather than writing synchronously. Performance monitoring
 uses explicit transaction/span documents for HTTP, queries, queue publish/run, commands, scheduled tasks, outbound
@@ -228,8 +237,8 @@ be `1`–`32767`. Configure dashboard authorization with `Dashboard::auth(...)` 
 ## Verify changes
 
 - Test disabled configurations as no-ops.
-- Use `Bus::fake()` and assert `LogHttpRequestJob` or `LogActivityJob` dispatch instead of requiring Elasticsearch or
-  an audit database.
+- Use `Bus::fake()` and assert `LogHttpRequestJob` or `LogActivityJob` dispatch instead of requiring Elasticsearch,
+  an audit database or log files.
 - Complete capture or terminal indexing failures emit a sanitized `AuditOperationFailed` event; test monitoring
   listeners without expecting raw exceptions or payload data on that event.
 - Use Laravel HTTP fakes for provider responses while exercising the audited `PendingRequest`.
@@ -237,5 +246,5 @@ be `1`–`32767`. Configure dashboard authorization with `Dashboard::auth(...)` 
 - Test new redaction rules with representative camelCase, kebab-case, and snake_case keys.
 - Run the focused tests first, then the full application suite.
 - Run `php artisan elastic-audit:health` in an environment that is allowed to reach the configured store (the logs
-  cluster or the audit database). Add `--json` for machine-readable deploy checks and `--all` only when provisioned
-  aliases or tables for disabled subsystems should also be checked.
+  cluster, the audit database or the log directory). Add `--json` for machine-readable deploy checks and `--all` only
+  when provisioned aliases, tables or directories for disabled subsystems should also be checked.

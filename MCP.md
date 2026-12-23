@@ -1,5 +1,8 @@
 # MCP Server
 
+[Back to Elastic Audit core](README.md) · [Audit Logs](AUDIT_LOGS.md) · [Activity Logs](ACTIVITY_LOGS.md) ·
+[Metrics](METRICS.md)
+
 Elastic Audit can expose its audit trail to AI assistants through a read-only [Model Context Protocol](https://modelcontextprotocol.io)
 server, built on [`laravel/mcp`](https://laravel.com/docs/mcp). An authorised person can ask Claude or ChatGPT things like
 "what changed on order 4521 last week?" or "show me everything that happened in trace `4bf9…`" and get answers from the
@@ -7,7 +10,9 @@ activity log, the HTTP log and the metrics traces.
 
 The server is optional and off by default. It never writes to your log store and has no tool that changes data. The
 tools work with every storage driver: they read HTTP and activity logs through the driver each subsystem uses, from
-Elasticsearch or a database. Metrics traces need the Elasticsearch driver with performance monitoring on.
+Elasticsearch, a database or log files. Metrics traces need the Elasticsearch driver
+([`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#readme)) with
+[performance monitoring](METRICS.md) on.
 
 > **Read this before you enable it.** Whatever a tool returns is sent to the AI vendor behind the assistant the person
 > is using. See [Data leaves your application](#data-leaves-your-application).
@@ -196,7 +201,10 @@ whoever runs the assistant) to be read by the model. Audit logs can hold persona
 All tools are read-only. Dates are ISO-8601 strings (`2026-12-01` or `2026-12-01T09:30:00`). Times without an offset are read in the application timezone; include the offset (for example `Z`) to be exact. A bare `to` date covers
 the whole day, and `from` must not be after `to`. Filters are exact matches, and string filters are at most 200
 characters. On the database driver, matching follows the database collation, which ignores case on MySQL and MariaDB
-by default (see [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch)). `per_page` defaults to 25 and is at most 50; `page` starts at 1.
+by default (see [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch)). On the file driver, a
+search reads every file in its date range, so give `from` and `to` (see
+[Differences from the other drivers](AUDIT_LOGS.md#differences-from-the-other-drivers)). `per_page` defaults to 25 and
+is at most 50; `page` starts at 1.
 
 ### `search_activity`
 
@@ -247,8 +255,9 @@ to avoid guessing names.
 - `explain_trace` returns at most 50 activity or HTTP rows per source and 200 spans. When it cuts, the source appears
   under `truncated` with the real total.
 - Strings in results are cut at 2,048 bytes and end with `…[truncated]`.
-- Errors from the log store, Elasticsearch or a database, come back as one generic message ("Elastic Audit could not
-  read its log store. Try again later."). The exception goes to the Laravel log, not to the assistant.
+- Errors from the log store, whether Elasticsearch, a database or log files, come back as one generic message
+  ("Elastic Audit could not read its log store. Try again later."). The exception goes to the Laravel log, not to the
+  assistant.
 
 ## Audit trail of MCP use
 
@@ -302,5 +311,5 @@ Two things to know:
   `sanctum` guard. Set `ELASTIC_AUDIT_MCP_GUARD` to a guard from `config/auth.php`.
 - **401 when connecting.** The token is not one the route's guard accepts (`elastic-audit:health` shows which guard that
   is), the guard is not backed by Passport for Claude and ChatGPT, or the OAuth routes are missing from `routes/ai.php`.
-- **"Elastic Audit could not read its log store."** Elasticsearch or the audit database failed. The cause is in the
-  Laravel log; `php artisan elastic-audit:health` checks the configured drivers.
+- **"Elastic Audit could not read its log store."** Elasticsearch or the audit database failed, or the log files
+  could not be read. The cause is in the Laravel log; `php artisan elastic-audit:health` checks the configured drivers.

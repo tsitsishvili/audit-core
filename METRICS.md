@@ -1,5 +1,8 @@
 # Application Performance Monitoring
 
+[Back to Elastic Audit core](README.md) · [Audit Logs](AUDIT_LOGS.md) · [Activity Logs](ACTIVITY_LOGS.md) ·
+[MCP](MCP.md)
+
 Elastic Audit can capture how a Laravel application executes using a Sentry-style transaction, span, and profile model.
 It is independent from the audit loggers and disabled by default. Transactions and spans (searchable) and sampled PHP
 call stacks linked to their transaction go to a metrics store and a profile store.
@@ -19,9 +22,11 @@ lifecycle. Which store is used is chosen by `elastic_audit_metrics.driver` (`ELA
 With metrics enabled but no store registered for the driver, performance monitoring is inert: nothing is captured, the
 Performance pages are not registered (trace search and the trace page stay, rendering HTTP and activity rows with a
 notice), `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` print a
-message and exit 0, and `elastic-audit:health` reports an error. An application with only the database driver installed
-has no metrics, profiles or Performance pages, and its logs carry a trace ID only when an incoming
-`traceparent` header or the log context supplies one.
+message and exit 0, and `elastic-audit:health` reports an error. An application with only the database driver
+([`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme)) or the file driver
+([`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme)) installed has no metrics, profiles or
+Performance pages, and its logs carry a trace ID only when an incoming `traceparent` header or the log context supplies
+one.
 
 ## Enable and provision
 
@@ -281,11 +286,11 @@ rather than in path checks inside the shared callback.
 ### Trace explorer
 
 A trace page (`/logger/metrics/traces/{traceId}`) is one timeline of everything the trace touched: spans and queue jobs
-from the metrics store, plus the HTTP logs and activity events written inside it, ordered by start time and
-positioned against the first span. The HTTP and activity rows are read through their own storage driver, so they appear
-when those logs are stored in a database too. Filter chips hide a kind of row, a row can be opened to show the stored
-request and response previews or an activity's before/after changes, with a link to the full log, and a queue job folds
-its spans away until it is opened. A trace with no performance data still renders from its audit rows alone, with
+from the metrics store, plus the HTTP logs and activity events written inside it, ordered by start time and positioned
+against the first span. The HTTP and activity rows are read through their own storage driver, so they appear when those
+logs are stored in a database or in log files too. Filter chips hide a kind of row, a row can be opened to show the
+stored request and response previews or an activity's before/after changes, with a link to the full log, and a queue job
+folds its spans away until it is opened. A trace with no performance data still renders from its audit rows alone, with
 absolute times.
 
 Each audit source contributes at most 200 rows, with a notice giving the real total when there are more. A source that

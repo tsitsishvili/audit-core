@@ -64,10 +64,10 @@ composer test
 To try a change against a driver, add a gitignored `composer.local.json` in the driver's checkout with a `path`
 repository for `../audit-core`, and run `COMPOSER=composer.local.json composer update` there. Never commit a `path`
 repository. Give it the version the drivers require, because a checkout on a topic branch reads as `dev-<branch>` and
-fails `^1.1`:
+fails `^1.2`:
 
 ```json
-"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.1.x-dev"}}}]
+"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.2.x-dev"}}}]
 ```
 
 Generated files under `public/vendor/elastic-audit` are committed so Composer consumers do not need Node.js; rebuild
@@ -83,8 +83,12 @@ change. The Performance dashboard's views live in `resources/views/metrics` and 
 - Do not resolve trusted log metadata from user-controlled request input.
 - Keep config keys backward-compatible when possible.
 - Add or update tests when changing logging behavior, redaction behavior, queue behavior, commands, or storage contracts.
-- Update [`README.md`](README.md) when installation, configuration, or usage changes.
+- Update [`README.md`](README.md) and the guide that covers the change ([`AUDIT_LOGS.md`](AUDIT_LOGS.md),
+  [`ACTIVITY_LOGS.md`](ACTIVITY_LOGS.md), [`MCP.md`](MCP.md) or [`METRICS.md`](METRICS.md)) when installation,
+  configuration, or usage changes. Keep [`AGENTS.md`](AGENTS.md) and `resources/boost` in step with them.
+- A fact about one driver's storage belongs in that driver's README. The guides here summarize it and link there.
 - Update [`CHANGELOG.md`](CHANGELOG.md) for every notable change.
+- Security reports follow the [Security Policy](SECURITY.md).
 
 ## Versioning
 

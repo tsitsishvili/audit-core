@@ -380,6 +380,28 @@ abstract class ActivityLogStoreContractTest extends TestCase
     }
 
     #[Group('overview')]
+    public function test_overview_counts_only_what_the_filters_keep(): void
+    {
+        $this->writeAll(
+            LogDataFactory::activity(),
+            LogDataFactory::activity(['success' => false]),
+            LogDataFactory::activity(['action' => 'internal.ping', 'actorType' => 'system']),
+        );
+
+        $visible = $this->store()->overview(['exclude_action_prefix' => 'internal.']);
+
+        $this->assertSame(2, $visible->total);
+        $this->assertSame([['action' => 'order.updated', 'count' => 2]], $visible->actions);
+        $this->assertSame(1, $visible->distinctActions);
+        $this->assertEquals(['user' => 2], $visible->actorTypes);
+
+        $failed = $this->store()->overview(['success' => false]);
+
+        $this->assertSame(1, $failed->total);
+        $this->assertSame(1, $failed->failureCount);
+    }
+
+    #[Group('overview')]
     public function test_buckets_fill_the_window_with_zeros(): void
     {
         $this->writeAll(

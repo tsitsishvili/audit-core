@@ -402,6 +402,29 @@ abstract class HttpLogStoreContractTest extends TestCase
     }
 
     #[Group('overview')]
+    public function test_overview_counts_only_what_the_filters_keep(): void
+    {
+        $this->writeAll(
+            LogDataFactory::http(['provider' => TestProvider::Payment]),
+            LogDataFactory::http(['provider' => TestProvider::Payment, 'httpStatusCode' => 502, 'httpStatusClass' => '5xx', 'success' => false]),
+            LogDataFactory::http(),
+        );
+
+        $payment = $this->store()->overview(['provider' => 'payment']);
+
+        $this->assertSame(2, $payment->total);
+        $this->assertSame(1, $payment->successCount);
+        $this->assertSame(['payment'], array_column($payment->providers, 'provider'));
+
+        $failed = $this->store()->overview(['success' => false]);
+
+        $this->assertSame(1, $failed->total);
+        $this->assertSame(0, $failed->successCount);
+        $this->assertEquals(['5xx' => 1], $failed->statusClasses);
+        $this->assertSame([1], array_column($failed->providers, 'count'));
+    }
+
+    #[Group('overview')]
     public function test_buckets_fill_the_window_with_zeros(): void
     {
         $this->writeAll(

@@ -14,6 +14,9 @@ use Tsitsishvili\ElasticAudit\Mcp\DocumentShaper;
 #[IsReadOnly]
 final class SearchHttpLogsTool extends AuditTool
 {
+    /** The arguments passed to the store as filters. */
+    public const FILTERS = [...self::STRING_FILTERS, 'direction', 'success', 'timeout'];
+
     private const STRING_FILTERS = [
         'provider', 'event_type', 'status_class', 'entity_id', 'request_id', 'external_id',
         'trace_id', 'service', 'execution_type', 'execution_name',
@@ -25,6 +28,15 @@ final class SearchHttpLogsTool extends AuditTool
         .'Newest first. Bodies, headers and full URLs are never included. All filters are exact matches.';
 
     public function schema(JsonSchema $schema): array
+    {
+        return self::filterSchema($schema) + [
+            'page'     => $schema->integer()->min(1)->description('Page number, from 1.'),
+            'per_page' => $schema->integer()->min(1)->max(50)->description('Results per page, 25 by default.'),
+        ];
+    }
+
+    /** @return array<string, mixed> the filter arguments, then from and to */
+    public static function filterSchema(JsonSchema $schema): array
     {
         return [
             'provider'       => $schema->string()->description('Third-party provider name, for example stripe.'),
@@ -42,8 +54,18 @@ final class SearchHttpLogsTool extends AuditTool
             'timeout'        => $schema->boolean()->description('Pass true to see only timed-out calls.'),
             'from'           => $schema->string()->description('Earliest time. ISO 8601. Times without an offset are read in the application timezone; include the offset (e.g. Z) to be exact.'),
             'to'             => $schema->string()->description('Latest time. ISO 8601. Times without an offset are read in the application timezone; include the offset (e.g. Z) to be exact. A bare date includes the whole day.'),
-            'page'           => $schema->integer()->min(1)->description('Page number, from 1.'),
-            'per_page'       => $schema->integer()->min(1)->max(50)->description('Results per page, 25 by default.'),
+        ];
+    }
+
+    /** @return array<string, string> the rules of filterSchema()'s arguments */
+    public static function filterRules(): array
+    {
+        return array_fill_keys(self::STRING_FILTERS, 'nullable|string|max:200') + [
+            'direction' => 'nullable|in:incoming,outgoing',
+            'success'   => 'nullable|boolean',
+            'timeout'   => 'nullable|boolean',
+            'from'      => 'nullable|string|date',
+            'to'        => 'nullable|string|date|after_or_equal:from',
         ];
     }
 
@@ -54,14 +76,9 @@ final class SearchHttpLogsTool extends AuditTool
 
     protected function rules(): array
     {
-        return array_fill_keys(self::STRING_FILTERS, 'nullable|string|max:200') + [
-            'direction' => 'nullable|in:incoming,outgoing',
-            'success'   => 'nullable|boolean',
-            'timeout'   => 'nullable|boolean',
-            'from'      => 'nullable|string|date',
-            'to'        => 'nullable|string|date|after_or_equal:from',
-            'page'      => 'nullable|integer|min:1',
-            'per_page'  => 'nullable|integer|min:1|max:50',
+        return self::filterRules() + [
+            'page'     => 'nullable|integer|min:1',
+            'per_page' => 'nullable|integer|min:1|max:50',
         ];
     }
 
@@ -72,7 +89,7 @@ final class SearchHttpLogsTool extends AuditTool
         $found = app(HttpLogStore::class)->search(
             ['timezone' => config('app.timezone')]
                 + $this->dateRange($arguments)
-                + Arr::only($arguments, [...self::STRING_FILTERS, 'direction', 'success', 'timeout']),
+                + Arr::only($arguments, self::FILTERS),
             $page,
             $perPage,
         );

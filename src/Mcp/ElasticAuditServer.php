@@ -11,6 +11,7 @@ use Tsitsishvili\ElasticAudit\Mcp\Tools\GetEventTool;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\ListFilterValuesTool;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\SearchActivityTool;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\SearchHttpLogsTool;
+use Tsitsishvili\ElasticAudit\Mcp\Tools\SummarizeHttpLogsTool;
 
 final class ElasticAuditServer extends Server
 {
@@ -24,6 +25,7 @@ final class ElasticAuditServer extends Server
     protected array $tools = [
         SearchActivityTool::class,
         SearchHttpLogsTool::class,
+        SummarizeHttpLogsTool::class,
         GetEventTool::class,
         ExplainTraceTool::class,
         ListFilterValuesTool::class,

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Tests\Unit\Mcp;
 
+use Illuminate\Support\Arr;
 use Tsitsishvili\ElasticAudit\Mcp\DocumentShaper;
+use Tsitsishvili\ElasticAudit\Records\HttpLogRecord;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
 class DocumentShaperTest extends TestCase
@@ -79,6 +82,39 @@ class DocumentShaperTest extends TestCase
         $this->assertArrayNotHasKey('_id', $with);
         $this->assertSame('{"card_number":"4242"}', $with['request']['body']);
         $this->assertSame('{"error":"bad gateway"}', $with['response']['body']);
+    }
+
+    public function test_http_detail_returns_every_field_a_record_holds(): void
+    {
+        $record = HttpLogRecord::fromData(LogDataFactory::http());
+
+        // What the shaper lists is what reaches the AI vendor, so a field added to the record is added there on purpose.
+        $this->assertSame($record, DocumentShaper::httpDetail($record + ['_id' => 'doc-1'], true));
+        $this->assertSame(Arr::except($record, ['request', 'response']), DocumentShaper::httpDetail($record, false));
+    }
+
+    public function test_http_detail_leaves_out_fields_it_does_not_list(): void
+    {
+        $doc                        = $this->httpDoc() + ['_index' => 'audit-http-000001', 'tenant_secret' => 'x'];
+        $doc['http']['resolved_ip'] = '10.0.0.5';
+        $doc['service']             = ['name' => 'orders-api', 'environment' => 'production', 'hostname' => 'web-7'];
+        $doc['request']['raw']      = 'RAW';
+
+        $shaped = DocumentShaper::httpDetail($doc, true);
+
+        $this->assertArrayNotHasKey('_index', $shaped);
+        $this->assertArrayNotHasKey('tenant_secret', $shaped);
+        $this->assertArrayNotHasKey('resolved_ip', $shaped['http']);
+        $this->assertSame('https://api.example.com/charges?x=1', $shaped['http']['url']);
+        $this->assertSame(['name' => 'orders-api', 'environment' => 'production'], $shaped['service']);
+        $this->assertSame(['headers' => ['authorization' => 'secret-token'], 'body' => '{"card_number":"4242"}'], $shaped['request']);
+    }
+
+    public function test_http_detail_survives_an_object_stored_as_something_else(): void
+    {
+        $shaped = DocumentShaper::httpDetail(['event_id' => 'ev-1', 'http' => null, 'trace' => 'abc', 'request' => 'x'], true);
+
+        $this->assertSame(['event_id' => 'ev-1', 'http' => [], 'trace' => [], 'request' => []], $shaped);
     }
 
     public function test_span_keeps_children_and_drops_db_statement(): void

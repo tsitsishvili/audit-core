@@ -92,7 +92,8 @@ status codes, entity context, and sanitized request/response payload previews. I
 
 ## Requirements
 
-- PHP `^8.2`
+- PHP `^8.2`, tested on 8.2 to 8.6. PHP 8.6 needs Laravel 13: on PHP 8.6, Laravel 12 fails as soon as a session
+  starts.
 - Laravel `^12.0 || ^13.0`
 - For the Elasticsearch driver: Elasticsearch 8 or 9, through its PHP client `^8.5 || ^9.0`
 - For the database driver: MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+

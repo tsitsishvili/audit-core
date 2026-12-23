@@ -315,26 +315,26 @@
                             $timedOut  = (bool) data_get($log, 'http.timed_out');
                             $rowUrl    = $eventId ? route('http-logs.logs.show', $eventId, false) : null;
                         @endphp
-                        <tr class="cursor-pointer align-top transition hover:bg-indigo-50/50 dark:hover:bg-slate-900/60" @if ($rowUrl) onclick="window.location='{{ $rowUrl }}'" @endif>
+                        <tr class="cursor-pointer align-top transition hover:bg-indigo-50/50 dark:hover:bg-slate-900/60" @if ($rowUrl) data-href="{{ $rowUrl }}" @endif>
                             <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400" title="{{ data_get($log, '@timestamp') }}" data-ts="{{ data_get($log, '@timestamp') }}">
                                 {{ $fmtTs(data_get($log, '@timestamp')) }}<span class="ml-1 text-slate-400 dark:text-slate-500" data-rel></span>
                             </td>
                             <td class="px-4 py-3 text-xs">
                                 @if (data_get($log, 'service.name'))
-                                    <a href="{{ $withParams(['service' => data_get($log, 'service.name')]) }}" onclick="event.stopPropagation()" class="font-medium hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ data_get($log, 'service.name') }}</a>
+                                    <a href="{{ $withParams(['service' => data_get($log, 'service.name')]) }}" class="font-medium hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ data_get($log, 'service.name') }}</a>
                                 @else
                                     <span class="text-slate-400">—</span>
                                 @endif
                                 <div class="font-mono text-slate-400">
                                     {{ data_get($log, 'execution.type') ?: '—' }}
                                     @if (data_get($log, 'execution.name'))
-                                        · <a href="{{ $withParams(['execution_name' => data_get($log, 'execution.name')]) }}" onclick="event.stopPropagation()" class="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ data_get($log, 'execution.name') }}</a>
+                                        · <a href="{{ $withParams(['execution_name' => data_get($log, 'execution.name')]) }}" class="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ data_get($log, 'execution.name') }}</a>
                                     @endif
                                 </div>
                             </td>
                             <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-700 dark:text-slate-200">
                                 @if ($provider)
-                                    <a href="{{ $withParams(['provider' => $provider]) }}" onclick="event.stopPropagation()" class="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $provider }}</a>
+                                    <a href="{{ $withParams(['provider' => $provider]) }}" class="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $provider }}</a>
                                 @else — @endif
                             </td>
                             <td class="px-4 py-3 text-slate-600 dark:text-slate-300">
@@ -342,7 +342,7 @@
                             </td>
                             <td class="px-4 py-3">
                                 @if ($direction)
-                                    <a href="{{ $withParams(['direction' => $direction]) }}" onclick="event.stopPropagation()"
+                                    <a href="{{ $withParams(['direction' => $direction]) }}"
                                        class="rounded-full px-2 py-0.5 text-xs font-medium {{ $direction === 'incoming' ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/50 dark:text-violet-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' }}">{{ $direction }}</a>
                                 @else <span class="text-slate-400">—</span> @endif
                             </td>
@@ -354,11 +354,11 @@
                             </td>
                             <td class="whitespace-nowrap px-4 py-3">
                                 @if ($statusCls)
-                                    <a href="{{ $withParams(['status_class' => $statusCls]) }}" onclick="event.stopPropagation()" class="rounded-full px-2 py-0.5 text-xs font-semibold {{ $statusBadge($statusCls) }}">
+                                    <a href="{{ $withParams(['status_class' => $statusCls]) }}" class="rounded-full px-2 py-0.5 text-xs font-semibold {{ $statusBadge($statusCls) }}">
                                         {{ data_get($log, 'http.status_code') ?? $statusCls }}
                                     </a>
                                 @elseif ($timedOut)
-                                    <a href="{{ $withParams(['timeout' => 1]) }}" onclick="event.stopPropagation()" class="rounded-full px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">timeout</a>
+                                    <a href="{{ $withParams(['timeout' => 1]) }}" class="rounded-full px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">timeout</a>
                                 @else <span class="text-slate-400">—</span> @endif
                             </td>
                             <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-xs text-slate-600 dark:text-slate-400">

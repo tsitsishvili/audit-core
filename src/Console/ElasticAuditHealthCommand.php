@@ -260,12 +260,36 @@ class ElasticAuditHealthCommand extends Command
         }
 
         if ($auth['guards'] === []) {
-            $report->info('MCP: elastic_audit_mcp.middleware has no auth middleware, so only ElasticAuditMcp::auth() decides who gets in.');
+            $report->info('MCP: elastic_audit_mcp.middleware has no auth middleware, so only ElasticAuditMcp::auth() decides who gets in. Unless another middleware in that list logs people in, the route answers without a login.');
         }
+
+        $ability = ElasticAuditMcp::tokenAbility();
+
+        if ($ability === null && $auth['guards'] !== [] && ! $this->mcpMiddlewareChecksTokenScope()) {
+            $report->info('MCP: any token the '.implode(' or ', $auth['guards']).' guard accepts works here. Set ELASTIC_AUDIT_MCP_TOKEN_ABILITY (for example mcp:use) to accept only tokens issued for MCP.');
+        }
+
+        $details = array_filter([
+            $auth['guards'] === [] ? null : 'auth guard: '.implode(', ', $auth['guards']),
+            $ability === null ? null : 'token ability: '.$ability,
+        ]);
 
         $report->success(
             'MCP: server registered at /'.trim((string) config('elastic_audit_mcp.path', 'mcp/elastic-audit'), '/')
-            .($auth['guards'] === [] ? '' : ' (auth guard: '.implode(', ', $auth['guards']).')').'.',
+            .($details === [] ? '' : ' ('.implode('; ', $details).')').'.',
         );
+    }
+
+    /** Passport's scope and Sanctum's abilities middleware, by alias or class: scope:mcp:use, CheckAbilities:mcp:use. */
+    private function mcpMiddlewareChecksTokenScope(): bool
+    {
+        foreach ((array) config('elastic_audit_mcp.middleware', []) as $middleware) {
+            if (is_string($middleware)
+                && preg_match('/scope|abilit|checktoken/i', class_basename(explode(':', $middleware, 2)[0])) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

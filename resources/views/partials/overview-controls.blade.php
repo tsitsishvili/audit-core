@@ -3,8 +3,9 @@
     $liveSeconds = $liveSeconds ?? 30;
     $liveIntervalMs = $liveSeconds * 1000;
 
-    $fmtLocal = function (?string $ts) use ($timezone): string {
-        if (! $ts) {
+    // mixed: from/to come straight off the query string and may be arrays (?from[]=x).
+    $fmtLocal = function (mixed $ts) use ($timezone): string {
+        if (! is_string($ts) || $ts === '') {
             return '';
         }
         try {

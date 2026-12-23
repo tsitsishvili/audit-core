@@ -115,11 +115,13 @@ needs.
   `log_elasticsearch.lifecycle.delete_enabled=false` and an updated policy. Finite values must be `1`–`32767`.
 - The optional MCP server (`laravel/mcp`, `ELASTIC_AUDIT_MCP_ENABLED`) is read-only and gated by
   `ElasticAuditMcp::auth(fn (Request $request, string $source): bool)`, which is separate from `Dashboard::auth`. Without
-  a callback only the `local` environment is allowed. Never reuse dashboard access for it, never add write tools, and
-  never enable `include_http_bodies` without being asked. Its tools work with every driver; `explain_trace` includes
-  spans only when metrics are on. Its route logs people in through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else
-  the app's `api` guard, else `sanctum`); keep an auth middleware on it, and name only guards that `config/auth.php`
-  defines. See [MCP.md](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md).
+  a callback only the `local` environment is allowed, and the callback allows only by returning `true` itself. Never
+  reuse dashboard access for it, never add write tools, and never enable `include_http_bodies` without being asked. Its
+  tools work with every driver; `explain_trace` includes spans only when metrics are on. Its route logs people in
+  through `AuthenticateMcp` (`ELASTIC_AUDIT_MCP_GUARD`, else the app's `api` guard, else `sanctum`); keep an auth
+  middleware on it, and name only guards that `config/auth.php` defines. Set `ELASTIC_AUDIT_MCP_TOKEN_ABILITY` (for
+  example `mcp:use`) so that only tokens issued for MCP are accepted. See
+  [MCP.md](https://github.com/tsitsishvili/audit-core/blob/main/MCP.md).
 - After infrastructure or config changes, run `php artisan elastic-audit:health`. It checks the configured driver of
   each subsystem: the Elasticsearch connection, aliases and mappings, the database connection, tables and columns, or
   the log directories and their permissions. Add `--json` for deployment automation. Use `--all` only when aliases,

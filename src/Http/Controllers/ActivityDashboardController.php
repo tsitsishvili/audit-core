@@ -113,13 +113,18 @@ class ActivityDashboardController
             'source_runtimes' => [],
         ];
         $options = $defaults;
+        // A store on the previous contract lists no sources and ignores their filters, so the page offers none.
+        $listsSources = true;
 
         try {
             $store   = $this->store();
             $result  = $store->search([...$filters, 'timezone' => $timezone], $page, $perPage, self::SORTS[$sort], $dir);
             $logs    = $result['hits'];
             $total   = $result['total'];
-            $options = $store->filterOptions() + $defaults;
+            $listed  = $store->filterOptions();
+            $options = $listed + $defaults;
+
+            $listsSources = array_key_exists('source_names', $listed);
         } catch (Throwable $e) {
             $error = $this->queryError($e);
         }
@@ -135,6 +140,7 @@ class ActivityDashboardController
             'dir'            => $dir,
             'timezone'       => $timezone,
             'options'        => $options,
+            'listsSources'   => $listsSources,
             'error'          => $error,
         ]);
     }

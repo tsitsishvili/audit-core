@@ -15,9 +15,11 @@ use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Events\Dispatcher;
 use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\Queue;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
@@ -439,14 +441,27 @@ class ElasticAuditServiceProvider extends ServiceProvider
             SourceContext::enterQueue();
         });
 
-        $events->listen(JobAttempted::class, static function (JobAttempted $event) use ($queuedJobs): void {
+        $leaveQueue = static function (JobAttempted|JobProcessed|JobFailed $event) use ($queuedJobs): void {
             if (! isset($queuedJobs[$event->job])) {
                 return;
             }
 
             unset($queuedJobs[$event->job]);
             SourceContext::leaveQueue();
-        });
+        };
+
+        $events->listen(JobAttempted::class, $leaveQueue);
+
+        // Before Laravel 12.45 a sync job raises no JobAttempted, so its own last event
+        // ends the scope. JobFailed comes after the job's failed() method has run.
+        $leaveSyncQueue = static function (JobProcessed|JobFailed $event) use ($leaveQueue): void {
+            if ($event->job instanceof SyncJob) {
+                $leaveQueue($event);
+            }
+        };
+
+        $events->listen(JobProcessed::class, $leaveSyncQueue);
+        $events->listen(JobFailed::class, $leaveSyncQueue);
 
         /** @var WeakMap<object, true> $scheduledTasks */
         $scheduledTasks = new WeakMap;

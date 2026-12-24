@@ -114,7 +114,7 @@
                     <div>
                         <dt class="text-xs font-medium uppercase tracking-wide text-slate-400">{{ $label }}</dt>
                         <dd class="mt-0.5 break-all font-mono text-sm text-slate-700 dark:text-slate-300">
-                            @if ($label === 'Trace ID') @include('elastic-audit::partials.trace-link', ['traceId' => $value])
+                            @if ($label === 'Trace ID') @include('elastic-audit::partials.trace-link', ['traceId' => $value, 'wrap' => true])
                             @elseif ($label === 'Source' && $value)
                                 <a href="{{ route('http-logs.logs.index', ['source' => $value], false) }}" title="Show matching logs"
                                    class="ea-focus rounded-xs text-indigo-600 hover:underline dark:text-indigo-400">{{ $value }}</a>

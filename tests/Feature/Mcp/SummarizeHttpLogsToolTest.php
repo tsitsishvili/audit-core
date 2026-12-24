@@ -280,6 +280,21 @@ class SummarizeHttpLogsToolTest extends TestCase
             ]);
     }
 
+    public function test_a_raw_source_argument_never_becomes_a_filter(): void
+    {
+        $this->http->write(LogDataFactory::http());
+        $this->http->write(LogDataFactory::http([
+            'source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue'),
+        ]));
+
+        $this->serverFor()->tool(SearchHttpLogsTool::class, ['source' => 'billing:queue'])
+            ->assertOk()
+            ->assertStructuredContentPath('total', 2);
+
+        $this->summarize(['source' => 'billing:queue'])->assertOk();
+        $this->assertArrayNotHasKey('source', $this->http->overviewCalls[0]);
+    }
+
     public function test_a_source_name_over_200_characters_is_refused(): void
     {
         $arguments = ['source_name' => str_repeat('a', 201)];

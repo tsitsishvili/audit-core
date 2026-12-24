@@ -39,7 +39,9 @@ interface ActivityLogStore
     public function overview(array $filters): ActivityLogOverview;
 
     /**
-     * @return array{actions: list<string>, actor_types: list<string>, entity_types: list<string>, services: list<string>, executions: list<string>, source_names: list<string>, source_apps: list<string>, source_runtimes: list<string>}
+     * A store on the previous contract returns no source keys; the lists then offer no source filters.
+     *
+     * @return array{actions: list<string>, actor_types: list<string>, entity_types: list<string>, services: list<string>, executions: list<string>, source_names?: list<string>, source_apps?: list<string>, source_runtimes?: list<string>}
      */
     public function filterOptions(): array;
 

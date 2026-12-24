@@ -11,11 +11,6 @@ use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Bus\Dispatcher as BusDispatcher;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Queue\Events\JobAttempted;
-use Illuminate\Queue\Events\JobExceptionOccurred;
-use Illuminate\Queue\Events\JobFailed;
-use Illuminate\Queue\Events\JobProcessed;
-use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Route;
 use RuntimeException;
 use Throwable;
@@ -57,18 +52,13 @@ class SourceContextIntegrationTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_successful_sync_job_uses_queue_runtime_and_cleans_up_after_laravel_events(): void
+    public function test_successful_sync_job_uses_queue_runtime_and_cleans_up_after_dispatch(): void
     {
         $this->bus()->dispatchSync(new SourceContextIntegrationJob('success'));
 
         $this->assertSame([
             'success.handle' => SourceContext::RUNTIME_QUEUE,
         ], SourceContextIntegrationRecorder::runtimes());
-        $this->assertSame([
-            ['event' => JobProcessing::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobProcessed::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobAttempted::class, 'runtime' => SourceContext::RUNTIME_CLI],
-        ], $this->runtimeEvents);
         $this->assertSame(SourceContext::RUNTIME_CLI, SourceContext::resolve()->runtime);
     }
 
@@ -85,16 +75,10 @@ class SourceContextIntegrationTest extends TestCase
             'failure.handle' => SourceContext::RUNTIME_QUEUE,
             'failure.failed' => SourceContext::RUNTIME_QUEUE,
         ], SourceContextIntegrationRecorder::runtimes());
-        $this->assertSame([
-            ['event' => JobProcessing::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobExceptionOccurred::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobFailed::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobAttempted::class, 'runtime' => SourceContext::RUNTIME_CLI],
-        ], $this->runtimeEvents);
         $this->assertSame(SourceContext::RUNTIME_CLI, SourceContext::resolve()->runtime);
     }
 
-    public function test_nested_sync_job_returns_to_the_outer_queue_scope_until_the_outer_attempt_finishes(): void
+    public function test_nested_sync_job_returns_to_the_outer_queue_scope_until_the_outer_job_finishes(): void
     {
         $this->bus()->dispatchSync(new SourceContextIntegrationJob('outer', nested: 'inner'));
 
@@ -103,14 +87,6 @@ class SourceContextIntegrationTest extends TestCase
             'inner.handle'       => SourceContext::RUNTIME_QUEUE,
             'outer.after_nested' => SourceContext::RUNTIME_QUEUE,
         ], SourceContextIntegrationRecorder::runtimes());
-        $this->assertSame([
-            ['event' => JobProcessing::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobProcessing::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobProcessed::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobAttempted::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobProcessed::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobAttempted::class, 'runtime' => SourceContext::RUNTIME_CLI],
-        ], $this->runtimeEvents);
         $this->assertSame(SourceContext::RUNTIME_CLI, SourceContext::resolve()->runtime);
     }
 
@@ -171,9 +147,6 @@ class SourceContextIntegrationTest extends TestCase
         ], SourceContextIntegrationRecorder::runtimes());
         $this->assertSame([
             ['event' => ScheduledTaskStarting::class, 'runtime' => SourceContext::RUNTIME_SCHEDULE],
-            ['event' => JobProcessing::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobProcessed::class, 'runtime' => SourceContext::RUNTIME_QUEUE],
-            ['event' => JobAttempted::class, 'runtime' => SourceContext::RUNTIME_SCHEDULE],
             ['event' => ScheduledTaskFinished::class, 'runtime' => SourceContext::RUNTIME_CLI],
         ], $this->runtimeEvents);
         $this->assertSame(SourceContext::RUNTIME_CLI, SourceContext::resolve()->runtime);
@@ -209,11 +182,6 @@ class SourceContextIntegrationTest extends TestCase
     private function listenForRuntimeEvents(): void
     {
         $eventClasses = [
-            JobProcessing::class,
-            JobProcessed::class,
-            JobExceptionOccurred::class,
-            JobFailed::class,
-            JobAttempted::class,
             ScheduledTaskStarting::class,
             ScheduledTaskFinished::class,
             ScheduledTaskFailed::class,

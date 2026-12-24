@@ -64,10 +64,10 @@ composer test
 To try a change against a driver, add a gitignored `composer.local.json` in the driver's checkout with a `path`
 repository for `../audit-core`, and run `COMPOSER=composer.local.json composer update` there. Never commit a `path`
 repository. Give it the version the drivers require, because a checkout on a topic branch reads as `dev-<branch>` and
-fails `^1.2`:
+fails `^1.4`:
 
 ```json
-"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.2.x-dev"}}}]
+"repositories": [{"type": "path", "url": "../audit-core", "options": {"symlink": true, "versions": {"tsitsishvili/audit-core": "1.4.x-dev"}}}]
 ```
 
 Generated files under `public/vendor/elastic-audit` are committed so Composer consumers do not need Node.js; rebuild

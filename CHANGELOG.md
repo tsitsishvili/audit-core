@@ -34,7 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Storage contract: stores accept the filter keys `source`, `source_app` and `source_runtime`, `filterOptions()` also
   returns `source_names` (up to 200), `source_apps` (50) and `source_runtimes` (10), and `HttpLogOverview` and
   `ActivityLogOverview` take a last argument `sources` (default `[]`). A custom store written for the previous contract
-  keeps working, with empty source filters and "No source data yet." on the overviews. It should add all of these.
+  keeps working: when its `filterOptions()` has no `source_names`, the lists leave out the three source filters and show
+  the source as plain text, and the overviews say "No source data yet." The detail pages still link the source, and the
+  MCP source arguments narrow nothing on such a store. It should add all of these.
 - Test kit: the contract tests gained `test_overview_counts_the_sources`,
   `test_overview_counts_sources_only_within_the_filters`, three source cases of `test_each_filter_narrows_the_results`
   and assertions in `test_filter_options_list_distinct_values`, which a custom store that extends them now runs. The
@@ -61,11 +63,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1. Run the storage driver's upgrade step first. Elasticsearch: `php artisan http-logs:create-index` and
      `php artisan activity-logs:create-index`, then `php artisan elastic-audit:health`
      ([Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md)). Database: re-run
-     `php artisan elastic-audit:install`, then `php artisan migrate`
+     `php artisan elastic-audit:install`, then `php artisan migrate` and `php artisan elastic-audit:health`
      ([audit-database README](https://github.com/tsitsishvili/audit-database#readme)). Files: nothing
      ([audit-file README](https://github.com/tsitsishvili/audit-file#readme)).
-  2. Move queue workers to the new code with or before the web processes. A log job queued by 1.4 cannot be read by a
-     1.3 worker: it lands in `failed_jobs`, and `queue:retry` recovers it once the worker is updated.
+  2. Move queue workers to the new code with or before the web processes. No Elastic Audit job queued by 1.4 (HTTP log,
+     activity, metrics or profile) can be read by a 1.3 worker: it lands in `failed_jobs`, and `queue:retry` recovers it
+     once the worker is updated. This covers the workers of every queue these settings name: `http_logs.queue`
+     (`HTTP_LOGS_QUEUE`), `activity_logs.queue` (`ACTIVITY_LOGS_QUEUE`), `elastic_audit_metrics.queue`
+     (`ELASTIC_AUDIT_METRICS_QUEUE`) and `elastic_audit_metrics.profiles.queue` (`ELASTIC_AUDIT_PROFILES_QUEUE`).
   3. Set `ELASTIC_AUDIT_SOURCE_APP` per deployment and rebuild the config cache.
   4. An application that published the dashboard views publishes them again.
 

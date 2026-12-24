@@ -16,6 +16,7 @@ use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Jobs\SyncJob;
 use RuntimeException;
 use Tsitsishvili\ElasticAudit\Support\SourceContext;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
@@ -101,6 +102,61 @@ class SourceRuntimeListenersTest extends TestCase
         $this->assertRuntime('http');
     }
 
+    public function test_a_sync_job_scope_ends_on_job_processed_without_job_attempted(): void
+    {
+        $job = $this->syncJob();
+
+        $this->dispatch(new JobProcessing('sync', $job));
+        $this->assertRuntime('queue');
+
+        $this->dispatch(new JobProcessed('sync', $job));
+        $this->assertRuntime('http');
+    }
+
+    public function test_a_failed_sync_job_scope_ends_on_job_failed_without_job_attempted(): void
+    {
+        $job     = $this->syncJob();
+        $failure = new RuntimeException('boom');
+
+        $this->dispatch(new JobProcessing('sync', $job));
+        $this->dispatch(new JobExceptionOccurred('sync', $job, $failure));
+        $this->assertRuntime('queue');
+
+        $this->dispatch(new JobFailed('sync', $job, $failure));
+        $this->assertRuntime('http');
+    }
+
+    public function test_a_sync_job_that_is_processed_and_attempted_leaves_once(): void
+    {
+        $outerJob = $this->syncJob();
+        $innerJob = $this->syncJob();
+
+        $this->dispatch(new JobProcessing('sync', $outerJob));
+        $this->dispatch(new JobProcessing('sync', $innerJob));
+        $this->dispatch(new JobProcessed('sync', $innerJob));
+        $this->dispatch(new JobAttempted('sync', $innerJob));
+
+        $this->assertRuntime('queue');
+
+        $this->dispatch(new JobProcessed('sync', $outerJob));
+        $this->assertRuntime('http');
+    }
+
+    public function test_a_worker_job_scope_does_not_end_on_job_processed_or_job_failed(): void
+    {
+        $job = $this->createStub(QueueJob::class);
+
+        $this->dispatch(new JobProcessing('redis', $job));
+        $this->dispatch(new JobProcessed('redis', $job));
+        $this->assertRuntime('queue');
+
+        $this->dispatch(new JobFailed('redis', $job, new RuntimeException('boom')));
+        $this->assertRuntime('queue');
+
+        $this->dispatch(new JobAttempted('redis', $job));
+        $this->assertRuntime('http');
+    }
+
     public function test_finished_then_failed_schedule_events_leave_once(): void
     {
         $outerTask = $this->createStub(ScheduledEvent::class);
@@ -140,6 +196,11 @@ class SourceRuntimeListenersTest extends TestCase
         $this->dispatch(new ScheduledTaskFinished($task, 0.1));
 
         $this->assertRuntime('http');
+    }
+
+    private function syncJob(): SyncJob
+    {
+        return new SyncJob($this->app, '{}', 'sync', 'sync');
     }
 
     private function dispatch(object $event): void

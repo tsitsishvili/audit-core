@@ -154,6 +154,7 @@
                            placeholder="Route, job, or command" class="{{ $field }} font-mono">
                 </label>
 
+                @if ($listsSources)
                 @foreach ([
                     'source'         => ['Exact source', $options['source_names']],
                     'source_app'     => ['Source app', $options['source_apps']],
@@ -169,6 +170,7 @@
                         </x-elastic-audit::select>
                     </label>
                 @endforeach
+                @endif
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Result</span>
@@ -267,8 +269,12 @@
                             <td class="px-4 py-3 text-xs">
                                 @if ($sourceName)
                                     <div class="mb-1">
-                                        <a href="{{ $withParams(['source' => $sourceName]) }}"
-                                           class="ea-focus inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 hover:text-indigo-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-indigo-400">{{ $sourceName }}</a>
+                                        @if ($listsSources)
+                                            <a href="{{ $withParams(['source' => $sourceName]) }}"
+                                               class="ea-focus inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 hover:text-indigo-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-indigo-400">{{ $sourceName }}</a>
+                                        @else
+                                            <span class="inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">{{ $sourceName }}</span>
+                                        @endif
                                     </div>
                                 @endif
                                 @if ($service)

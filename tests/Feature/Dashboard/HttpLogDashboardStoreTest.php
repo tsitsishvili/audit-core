@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Tests\Feature\Dashboard;
 
+use RuntimeException;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
@@ -124,7 +125,7 @@ class HttpLogDashboardStoreTest extends TestCase
     public function test_overview_shows_the_neutral_error(): void
     {
         $store = $this->createStub(HttpLogStore::class);
-        $store->method('overview')->willThrowException(new \RuntimeException('boom at elastic.internal'));
+        $store->method('overview')->willThrowException(new RuntimeException('boom at elastic.internal'));
         $this->useStore($store);
 
         $this->get(route('http-logs.overview', [], false))
@@ -196,17 +197,39 @@ class HttpLogDashboardStoreTest extends TestCase
     public function test_list_renders_for_a_store_that_lists_no_sources(): void
     {
         $sources = ['source_names' => true, 'source_apps' => true, 'source_runtimes' => true];
+        $seeded  = new InMemoryHttpLogStore;
+        $seeded->write(LogDataFactory::http([
+            'source' => LogDataFactory::source(sourceApp: 'api', sourceRuntime: 'queue'),
+        ]));
 
         $store = $this->createStub(HttpLogStore::class);
-        $store->method('search')->willReturn(['hits' => [], 'total' => 0]);
+        $store->method('search')->willReturn($seeded->search([], 1, 25));
         $store->method('filterOptions')->willReturn(array_diff_key($this->filterOptions(['services' => ['orders-api']]), $sources));
         $this->useStore($store);
 
-        $this->get(route('http-logs.logs.index', [], false))
+        $list     = route('http-logs.logs.index', [], false);
+        $response = $this->get($list)
             ->assertOk()
             ->assertDontSee('Storage error')
             ->assertSee('<option value="orders-api"', false)
-            ->assertSee('name="source"', false);
+            ->assertSee('api:queue')
+            ->assertDontSee('name="source"', false)
+            ->assertDontSee('name="source_app"', false)
+            ->assertDontSee('name="source_runtime"', false);
+
+        $this->assertSame([], $this->linkQueriesWith($response, $list, 'source'));
+    }
+
+    public function test_list_keeps_the_source_filters_when_the_store_cannot_be_read(): void
+    {
+        $store = $this->createStub(HttpLogStore::class);
+        $store->method('search')->willThrowException(new RuntimeException('down'));
+        $this->useStore($store);
+
+        $this->get(route('http-logs.logs.index', ['source' => 'api:queue'], false))
+            ->assertOk()
+            ->assertSee('name="source"', false)
+            ->assertSee('<option value="api:queue"', false);
     }
 
     public function test_list_rows_show_the_source_and_filter_by_it(): void
@@ -239,6 +262,20 @@ class HttpLogDashboardStoreTest extends TestCase
             ->assertSeeInOrder(['Source', 'api:queue', 'Source app', 'api', 'Source runtime', 'queue']);
 
         $this->assertLinksTo($response, route('http-logs.logs.index', [], false), ['source' => 'api:queue']);
+    }
+
+    public function test_detail_lets_the_trace_id_wrap(): void
+    {
+        $traceId = str_repeat('a', 32);
+        $store   = new InMemoryHttpLogStore;
+        $store->write(LogDataFactory::http(['eventId' => 'evt-1', 'traceId' => $traceId]));
+        $this->useStore($store);
+
+        $trace = preg_quote(route('elastic-audit-metrics.traces.show', $traceId, false), '/');
+        $html  = (string) $this->get(route('http-logs.logs.show', 'evt-1', false))->assertOk()->getContent();
+
+        $this->assertSame(1, preg_match('/<a href="'.$trace.'"\s+class="([^"]*)"/', $html, $link));
+        $this->assertStringNotContainsString('whitespace-nowrap', $link[1]);
     }
 
     public function test_an_entry_written_before_the_source_fields_renders_without_one(): void

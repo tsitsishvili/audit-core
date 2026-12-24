@@ -175,8 +175,11 @@ inherit the activity log mapping, lifecycle settings, replica settings, and read
 > index generations.
 
 > **Upgrading an existing installation:** the [source fields](AUDIT_LOGS.md#event-source) changed the strict mapping.
-> From a release that holds the new code, before that code takes traffic, run `php artisan activity-logs:create-index`
-> and then `php artisan elastic-audit:health`. Entries in the older indices stay readable and show `—` for the source.
+> From a release that holds the new code, before any worker or web process runs that code, run
+> `php artisan activity-logs:create-index` and then `php artisan elastic-audit:health`. Then move the workers of every
+> Elastic Audit queue before the web processes: a worker on the old code cannot read an HTTP log, activity, metrics or
+> profile job queued by the new code ([queue settings](AUDIT_LOGS.md#queues)). Entries in the older indices stay
+> readable and show `—` for the source.
 
 With the v3 default lifecycle config, create or update the shared ILM policy first:
 

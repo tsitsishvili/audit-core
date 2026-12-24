@@ -163,7 +163,7 @@ class SourceContextTest extends TestCase
         $this->assertArrayHasKey('source_app', config('elastic_audit'));
     }
 
-    public function test_the_package_variable_wins_over_the_legacy_one(): void
+    public function test_elastic_audit_source_app_wins_over_log_source_app(): void
     {
         $names    = ['ELASTIC_AUDIT_SOURCE_APP', 'LOG_SOURCE_APP'];
         $original = [];
@@ -172,8 +172,8 @@ class SourceContextTest extends TestCase
             $original[$name] = [$_SERVER[$name] ?? null, $_ENV[$name] ?? null, getenv($name)];
         }
 
-        $read = static function (?string $package, ?string $legacy) use ($names): mixed {
-            foreach (array_combine($names, [$package, $legacy]) as $name => $value) {
+        $read = static function (?string $elasticAuditSourceApp, ?string $logSourceApp) use ($names): mixed {
+            foreach (array_combine($names, [$elasticAuditSourceApp, $logSourceApp]) as $name => $value) {
                 if ($value === null) {
                     unset($_SERVER[$name], $_ENV[$name]);
                     putenv($name);

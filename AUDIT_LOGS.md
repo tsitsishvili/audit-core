@@ -550,6 +550,9 @@ public function handle(): void
 }
 ```
 
+Because it lasts for the process, a test of the application that calls it should call `SourceContext::flush()` or
+`SourceContext::useRuntime(null)` in its tear-down.
+
 `asRuntime()` covers one block, returns what the callback returns and restores the previous value even when the
 callback throws. Prefer it in a long-running process:
 
@@ -594,8 +597,10 @@ Adding `service.*` and `execution.*` changes the strict mapping. Existing instal
 command once after upgrading; old documents remain on the read alias without these fields.
 
 Adding `source.*` changes it again. It needs `tsitsishvili/elastic-audit` 7.1 or later. From a release that holds the new
-code, before that code takes traffic, run `http-logs:create-index` and `activity-logs:create-index`, each only if that
-log is used, then `elastic-audit:health`. The driver's
+code, before any worker or web process runs that code, run `http-logs:create-index` and `activity-logs:create-index`,
+each only if that log is used, then `elastic-audit:health`. Then move the workers of every Elastic Audit queue before
+the web processes: a worker on the old code cannot read an HTTP log, activity, metrics or profile job queued by the new
+code. [Queues](#queues) names the queue settings, and the driver's
 [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md) has the order of the steps.
 
 ### Lifecycle, Rollover, and Health
@@ -710,6 +715,12 @@ result is the same. By hand:
 **Use a dedicated connection.** Point `AUDIT_DB_CONNECTION` at its own connection in `config/database.php`, so audit
 writes never share the application's transactions or load. The migrations and the stores both read it. Without it, the
 tables are created on the application's default connection.
+
+> **Upgrading an existing installation:** the [source fields](#event-source) add columns to both tables. They need
+> `tsitsishvili/audit-database` 1.3 or later. From a release that holds the new code, before any worker or web process
+> runs that code, re-run `php artisan elastic-audit:install`, which adds only the new migration, then run
+> `php artisan migrate` and `php artisan elastic-audit:health`. The driver's
+> [README](https://github.com/tsitsishvili/audit-database#readme) has the order of the steps.
 
 ### Tables
 
@@ -1071,6 +1082,10 @@ HTTP_LOGS_QUEUE=logs
 ```bash
 php artisan queue:work --queue=logs
 ```
+
+Each kind of job has its own queue setting, `default` unless set: `HTTP_LOGS_QUEUE` (`http_logs.queue`),
+`ACTIVITY_LOGS_QUEUE` (`activity_logs.queue`), `ELASTIC_AUDIT_METRICS_QUEUE` (`elastic_audit_metrics.queue`) and
+`ELASTIC_AUDIT_PROFILES_QUEUE` (`elastic_audit_metrics.profiles.queue`).
 
 Tune retry behavior from config or env:
 

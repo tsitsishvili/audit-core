@@ -39,7 +39,9 @@ interface HttpLogStore
     public function overview(array $filters): HttpLogOverview;
 
     /**
-     * @return array{providers: list<string>, event_types: list<string>, services: list<string>, executions: list<string>, source_names: list<string>, source_apps: list<string>, source_runtimes: list<string>}
+     * A store on the previous contract returns no source keys; the lists then offer no source filters.
+     *
+     * @return array{providers: list<string>, event_types: list<string>, services: list<string>, executions: list<string>, source_names?: list<string>, source_apps?: list<string>, source_runtimes?: list<string>}
      */
     public function filterOptions(): array;
 

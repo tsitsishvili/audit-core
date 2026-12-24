@@ -8,6 +8,7 @@ use ReflectionClass;
 use Tsitsishvili\ElasticAudit\Console\Install\ComposerRequire;
 use Tsitsishvili\ElasticAudit\Console\Install\SecondRun;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\AuditSource;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\Contracts\HttpLogStoreContractTest;
 use Tsitsishvili\ElasticAudit\Testing\FakeComposerRequire;
@@ -38,13 +39,17 @@ final class TestKitTest extends TestCase
     {
         $billing = LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue');
 
+        $sourceless = new AuditSource('orders-api', 'testing', $billing->execution);
+
         $http = new InMemoryHttpLogStore;
-        $http->writeMany([LogDataFactory::http(), LogDataFactory::http(['source' => $billing])]);
+        $http->writeMany([LogDataFactory::http(), LogDataFactory::http(['source' => $billing]), LogDataFactory::http(['source' => $sourceless])]);
 
         $activity = new InMemoryActivityLogStore;
-        $activity->writeMany([LogDataFactory::activity(), LogDataFactory::activity(['source' => $billing])]);
+        $activity->writeMany([LogDataFactory::activity(), LogDataFactory::activity(['source' => $billing]), LogDataFactory::activity(['source' => $sourceless])]);
 
         foreach ([$http, $activity] as $store) {
+            // The third record has no source: it is stored, and the lists below leave it out.
+            $this->assertSame(3, $store->search([])['total']);
             $this->assertSame(1, $store->search(['source' => 'billing:queue'])['total']);
             $this->assertSame(1, $store->search(['source_app' => 'billing'])['total']);
             $this->assertSame(1, $store->search(['source_runtime' => 'queue'])['total']);

@@ -345,6 +345,7 @@ abstract class HttpLogStoreContractTest extends TestCase
                 'eventType' => TestEventType::PaymentCallback,
                 'source'    => LogDataFactory::source(serviceName: 'billing-api', executionType: 'queue'),
             ]),
+            LogDataFactory::http(['source' => $this->sourceless()]),
         );
 
         $options = $this->store()->filterOptions();
@@ -610,18 +611,16 @@ abstract class HttpLogStoreContractTest extends TestCase
     }
 
     /**
-     * The rows of the overview counts, one from a second source and one written without a source.
+     * One row from a second source and one written without a source, then the rows of the overview counts.
      *
      * @return list<HttpLogData>
      */
     private function rowsFromSeveralSources(): array
     {
-        $sourceless = new AuditSource('orders-api', 'testing', LogDataFactory::source()->execution);
-
         return [
-            ...$this->overviewRows(),
             LogDataFactory::http(['source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue')]),
-            LogDataFactory::http(['source' => $sourceless]),
+            LogDataFactory::http(['source' => $this->sourceless()]),
+            ...$this->overviewRows(),
         ];
     }
 
@@ -649,6 +648,14 @@ abstract class HttpLogStoreContractTest extends TestCase
         }
 
         return $rows;
+    }
+
+    /**
+     * The default source without the three source properties.
+     */
+    private function sourceless(): AuditSource
+    {
+        return new AuditSource('orders-api', 'testing', LogDataFactory::source()->execution);
     }
 
     /**

@@ -9,12 +9,28 @@ use Tsitsishvili\ElasticAudit\Console\Install\ComposerRequire;
 use Tsitsishvili\ElasticAudit\Console\Install\SecondRun;
 use Tsitsishvili\ElasticAudit\ElasticAuditServiceProvider;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
+use Tsitsishvili\ElasticAudit\Support\SourceContext;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
 
 abstract class TestCase extends OrchestraTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // The declared runtime and the job and task depth are static state.
+        SourceContext::flush();
+    }
+
+    protected function tearDown(): void
+    {
+        SourceContext::flush();
+
+        parent::tearDown();
+    }
+
     protected function getPackageProviders($app): array
     {
         return [ElasticAuditServiceProvider::class, ...static::driverProviders()];

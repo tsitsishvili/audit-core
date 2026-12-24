@@ -236,7 +236,8 @@ The storage drivers, each in its own repository:
 - [elastic-audit](https://github.com/tsitsishvili/elastic-audit#readme): the Elasticsearch connection, the index and
   lifecycle commands, the health checks and the
   [metrics store](https://github.com/tsitsishvili/elastic-audit#performance-monitoring-storage). It also holds the
-  [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md) from 6.x and earlier.
+  [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md), with the upgrade steps for each
+  release that needs them.
 - [audit-database](https://github.com/tsitsishvili/audit-database#readme): the connection, the tables and the
   migrations.
 - [audit-file](https://github.com/tsitsishvili/audit-file#readme): the files, their permissions and the driver's

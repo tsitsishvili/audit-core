@@ -280,8 +280,8 @@ Each storage driver documents its own setup in its repository:
 
 - [elastic-audit README](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md) — the Elasticsearch driver:
   connection, commands, health checks and the metrics store. Its
-  [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md) covers upgrades from 6.x and
-  earlier.
+  [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md) has the upgrade steps for each
+  release that needs them.
 - [audit-database README](https://github.com/tsitsishvili/audit-database/blob/main/README.md) — the database driver:
   connection, tables and migrations.
 - [audit-file README](https://github.com/tsitsishvili/audit-file/blob/main/README.md) — the file driver: the files,

@@ -60,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Upgrade in this order.**
   1. Run the storage driver's upgrade step first. Elasticsearch: `php artisan http-logs:create-index` and
      `php artisan activity-logs:create-index`, then `php artisan elastic-audit:health`
-     ([Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/v7.x/UPGRADE.md)). Database: re-run
+     ([Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md)). Database: re-run
      `php artisan elastic-audit:install`, then `php artisan migrate`
      ([audit-database README](https://github.com/tsitsishvili/audit-database#readme)). Files: nothing
      ([audit-file README](https://github.com/tsitsishvili/audit-file#readme)).

@@ -593,9 +593,10 @@ the HTTP log mapping, lifecycle settings, replica settings, and read alias.
 Adding `service.*` and `execution.*` changes the strict mapping. Existing installations must run the create-index
 command once after upgrading; old documents remain on the read alias without these fields.
 
-Adding `source.*` changes it again. It needs `tsitsishvili/elastic-audit` 7.1 or later: run `http-logs:create-index` and
-then `elastic-audit:health` before the new code takes traffic. The driver's
-[Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/v7.x/UPGRADE.md) has the order of the steps.
+Adding `source.*` changes it again. It needs `tsitsishvili/elastic-audit` 7.1 or later. From a release that holds the new
+code, before that code takes traffic, run `http-logs:create-index` and `activity-logs:create-index`, each only if that
+log is used, then `elastic-audit:health`. The driver's
+[Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md) has the order of the steps.
 
 ### Lifecycle, Rollover, and Health
 

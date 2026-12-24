@@ -174,6 +174,10 @@ inherit the activity log mapping, lifecycle settings, replica settings, and read
 > stay on the read alias. Reindex old documents only if external queries require one uniform field type across all
 > index generations.
 
+> **Upgrading an existing installation:** the [source fields](AUDIT_LOGS.md#event-source) changed the strict mapping.
+> From a release that holds the new code, before that code takes traffic, run `php artisan activity-logs:create-index`
+> and then `php artisan elastic-audit:health`. Entries in the older indices stay readable and show `—` for the source.
+
 With the v3 default lifecycle config, create or update the shared ILM policy first:
 
 ```bash

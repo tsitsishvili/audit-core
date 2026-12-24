@@ -208,7 +208,7 @@ whoever runs the assistant) to be read by the model. Audit logs can hold persona
 - HTTP headers and request and response bodies are never in results, unless you set `include_http_bodies` to `true`
   (`ELASTIC_AUDIT_MCP_INCLUDE_HTTP_BODIES`). Even then they are the bodies as stored, after your redaction rules. Only
   `get_event` ever returns them.
-- HTTP summaries never include `http.url`, because URLs often carry identifiers.
+- HTTP search results never include `http.url`, because URLs often carry identifiers.
 - Activity `changes` (old and new attribute values) are always included. Keep sensitive attributes out of the log with
   the [`ActivityLoggable` redaction](ACTIVITY_LOGS.md#automatic-model-logging-the-activityloggable-trait) (`$hidden`,
   encrypted casts, `activity_logs.redaction`). Redacted values read `[REDACTED]` in MCP too.
@@ -273,15 +273,16 @@ On the database driver, a value in `actions` or `actor_types` that is longer tha
 Source: `http`. Counts the HTTP log for one time window instead of listing it.
 
 Arguments, all optional: every filter of `search_http_logs`, `from` and `to` included, and `timeline` (boolean). There
-is no `order`, `page` or `per_page`.
+is no `page` or `per_page`.
 
 It returns `window` (`from`, `to`, `timezone`), `total`, `success`, `failed`, `timeouts`, `status_classes`,
 `directions`, `latency_ms` (`avg` and `p95`) and `providers`: the 20 with the most entries, each with `provider`,
 `count` and `latency_avg_ms`. With `success=false`, the providers are ranked by failed calls. Latencies are in
 milliseconds, rounded to one decimal place.
 
-The window and `timeline` work as in [`summarize_activity`](#summarize_activity). Each bucket has `start`, `count`,
-`status_classes`, `latency_avg_ms` and `latency_p95_ms`.
+Without `from` and `to`, it covers the last 24 hours. The window and `timeline` work as in
+[`summarize_activity`](#summarize_activity). Each bucket has `start`, `count`, `status_classes`, `latency_avg_ms` and
+`latency_p95_ms`.
 
 On the database driver, `latency_p95_ms` is `null` in every bucket, and a provider name longer than its column is cut
 at the column width (see [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch)). The file
@@ -316,8 +317,8 @@ to avoid guessing names.
 ## Limits
 
 - `per_page` is at most 50, and `page * per_page` is at most 10,000.
-- A summary covers at most 3,660 days, and a timeline needs a window of at most 92 days. A longer window, and a `from`
-  after `to`, are refused with a validation message.
+- A summary covers at most 3,660 days, and a timeline needs a window of at most 92 days. A window over either limit,
+  and a `from` after `to`, are refused with a validation message.
 - `throttle:60,1` in the default middleware counts only requests that logged in. Laravel runs authentication before
   `throttle`, whatever their order in the list, so a request without a valid token is refused before it is counted.
   Limit those at the web server or proxy if you need to.

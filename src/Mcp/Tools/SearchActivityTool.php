@@ -23,7 +23,8 @@ final class SearchActivityTool extends AuditTool
 
     private const STRING_FILTERS = [
         'entity_type', 'entity_id', 'action', 'actor_type', 'actor_id',
-        'service', 'execution_type', 'execution_name', 'trace_id', 'request_id',
+        'service', 'execution_type', 'execution_name',
+        'source_name', 'source_app', 'source_runtime', 'trace_id', 'request_id',
     ];
 
     protected string $name = 'search_activity';
@@ -56,6 +57,9 @@ final class SearchActivityTool extends AuditTool
             'service'        => $schema->string()->description('Service that recorded the entry.'),
             'execution_type' => $schema->string()->description('Where it ran, for example http, queue, schedule or console.'),
             'execution_name' => $schema->string()->description('Route, job or command name.'),
+            'source_name'    => $schema->string()->description('Exact source, for example api:queue.'),
+            'source_app'     => $schema->string()->description('Application that recorded the entry, as configured.'),
+            'source_runtime' => $schema->string()->description('Runtime: http, queue, schedule or cli.'),
             'trace_id'       => $schema->string()->description('Trace ID, to see the entries of one request.'),
             'request_id'     => $schema->string()->description('Request ID, to see the entries of one request.'),
             'success'        => $schema->boolean()->description('Only successful (true) or failed (false) entries.'),
@@ -76,6 +80,24 @@ final class SearchActivityTool extends AuditTool
             'from'    => 'nullable|string|date',
             'to'      => 'nullable|string|date|after_or_equal:from',
         ];
+    }
+
+    /**
+     * @internal Shared with the summary tools; not part of the package API.
+     *
+     * @param  array<string, mixed>  $arguments  validated arguments
+     * @return array<string, mixed> the store filters of FILTERS
+     */
+    public static function storeFilters(array $arguments): array
+    {
+        $filters = Arr::only($arguments, self::FILTERS);
+
+        // The stores call it `source`; to this server a source is the log being read.
+        if (array_key_exists('source_name', $filters)) {
+            $filters['source'] = Arr::pull($filters, 'source_name');
+        }
+
+        return $filters;
     }
 
     protected function sources(): array
@@ -99,7 +121,7 @@ final class SearchActivityTool extends AuditTool
         $found = app(ActivityLogStore::class)->search(
             ['exclude_action_prefix' => self::EXCLUDED_ACTION_PREFIX, 'timezone' => config('app.timezone')]
                 + $this->dateRange($arguments)
-                + Arr::only($arguments, self::FILTERS),
+                + self::storeFilters($arguments),
             $page,
             $perPage,
             '@timestamp',

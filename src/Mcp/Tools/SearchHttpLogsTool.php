@@ -24,6 +24,7 @@ final class SearchHttpLogsTool extends AuditTool
     private const STRING_FILTERS = [
         'provider', 'event_type', 'status_class', 'entity_id', 'request_id', 'external_id',
         'trace_id', 'service', 'execution_type', 'execution_name',
+        'source_name', 'source_app', 'source_runtime',
     ];
 
     protected string $name = 'search_http_logs';
@@ -58,6 +59,9 @@ final class SearchHttpLogsTool extends AuditTool
             'service'        => $schema->string()->description('Service that recorded the entry.'),
             'execution_type' => $schema->string()->description('Where it ran, for example http, queue, schedule or console.'),
             'execution_name' => $schema->string()->description('Route, job or command name.'),
+            'source_name'    => $schema->string()->description('Exact source, for example api:queue.'),
+            'source_app'     => $schema->string()->description('Application that recorded the entry, as configured.'),
+            'source_runtime' => $schema->string()->description('Runtime: http, queue, schedule or cli.'),
             'success'        => $schema->boolean()->description('Only successful (true) or failed (false) entries.'),
             'timeout'        => $schema->boolean()->description('Pass true to see only timed-out calls.'),
             'from'           => $schema->string()->description('Earliest time. ISO 8601. Times without an offset are read in the application timezone; include the offset (e.g. Z) to be exact.'),
@@ -81,6 +85,24 @@ final class SearchHttpLogsTool extends AuditTool
         ];
     }
 
+    /**
+     * @internal Shared with the summary tools; not part of the package API.
+     *
+     * @param  array<string, mixed>  $arguments  validated arguments
+     * @return array<string, mixed> the store filters of FILTERS
+     */
+    public static function storeFilters(array $arguments): array
+    {
+        $filters = Arr::only($arguments, self::FILTERS);
+
+        // The stores call it `source`; to this server a source is the log being read.
+        if (array_key_exists('source_name', $filters)) {
+            $filters['source'] = Arr::pull($filters, 'source_name');
+        }
+
+        return $filters;
+    }
+
     protected function sources(): array
     {
         return [DashboardAccess::HTTP];
@@ -101,7 +123,7 @@ final class SearchHttpLogsTool extends AuditTool
         $found = app(HttpLogStore::class)->search(
             ['timezone' => config('app.timezone')]
                 + $this->dateRange($arguments)
-                + Arr::only($arguments, self::FILTERS),
+                + self::storeFilters($arguments),
             $page,
             $perPage,
         );

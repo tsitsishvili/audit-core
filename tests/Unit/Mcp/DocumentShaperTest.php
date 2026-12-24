@@ -32,8 +32,10 @@ class DocumentShaperTest extends TestCase
             'execution'      => ['type' => 'http', 'name' => 'orders.update', 'action' => null],
             'trace'          => ['id' => 'trace-1', 'span_id' => 'span-1', 'traceparent' => '00-x'],
             'retention_days' => 360,
+            'source'         => ['app' => 'orders', 'runtime' => 'http', 'name' => 'orders:http'],
         ]);
 
+        $this->assertSame(['app' => 'orders', 'runtime' => 'http', 'name' => 'orders:http'], $shaped['source']);
         $this->assertSame('trace-1', $shaped['trace_id']);
         $this->assertSame(['type' => 'order', 'id' => '123'], $shaped['entity']);
         $this->assertSame(['status' => ['old' => 'new', 'new' => 'paid']], $shaped['changes']);
@@ -56,6 +58,7 @@ class DocumentShaperTest extends TestCase
         $this->assertSame('trace-9', $shaped['trace_id']);
         $this->assertSame('stripe', $shaped['provider']);
         $this->assertSame(['id' => 'ch_1'], $shaped['external']);
+        $this->assertSame(['app' => 'billing', 'runtime' => 'queue', 'name' => 'billing:queue'], $shaped['source']);
         $this->assertSame(['class' => 'RuntimeException', 'message' => 'bad gateway'], $shaped['error']);
 
         foreach (['_id', 'request', 'response', 'trace', 'user_id'] as $dropped) {
@@ -76,6 +79,7 @@ class DocumentShaperTest extends TestCase
         $this->assertArrayNotHasKey('request', $without);
         $this->assertArrayNotHasKey('response', $without);
         $this->assertSame('https://api.example.com/charges?x=1', $without['http']['url']);
+        $this->assertSame(['app' => 'billing', 'runtime' => 'queue', 'name' => 'billing:queue'], $without['source']);
 
         $with = DocumentShaper::httpDetail($this->httpDoc(), true);
 
@@ -89,9 +93,8 @@ class DocumentShaperTest extends TestCase
         $record = HttpLogRecord::fromData(LogDataFactory::http());
 
         // What the shaper lists is what reaches the AI vendor, so a field added to the record is added there on purpose.
-        // `source` is in the record but not listed for MCP yet.
-        $this->assertSame(Arr::except($record, ['source']), DocumentShaper::httpDetail($record + ['_id' => 'doc-1'], true));
-        $this->assertSame(Arr::except($record, ['source', 'request', 'response']), DocumentShaper::httpDetail($record, false));
+        $this->assertSame($record, DocumentShaper::httpDetail($record + ['_id' => 'doc-1'], true));
+        $this->assertSame(Arr::except($record, ['request', 'response']), DocumentShaper::httpDetail($record, false));
     }
 
     public function test_http_detail_leaves_out_fields_it_does_not_list(): void
@@ -100,6 +103,7 @@ class DocumentShaperTest extends TestCase
         $doc['http']['resolved_ip'] = '10.0.0.5';
         $doc['service']             = ['name' => 'orders-api', 'environment' => 'production', 'hostname' => 'web-7'];
         $doc['request']['raw']      = 'RAW';
+        $doc['source']['secret']    = 'x';
 
         $shaped = DocumentShaper::httpDetail($doc, true);
 
@@ -108,6 +112,7 @@ class DocumentShaperTest extends TestCase
         $this->assertArrayNotHasKey('resolved_ip', $shaped['http']);
         $this->assertSame('https://api.example.com/charges?x=1', $shaped['http']['url']);
         $this->assertSame(['name' => 'orders-api', 'environment' => 'production'], $shaped['service']);
+        $this->assertSame(['app' => 'billing', 'runtime' => 'queue', 'name' => 'billing:queue'], $shaped['source']);
         $this->assertSame(['headers' => ['authorization' => 'secret-token'], 'body' => '{"card_number":"4242"}'], $shaped['request']);
     }
 
@@ -215,6 +220,7 @@ class DocumentShaperTest extends TestCase
             'entity'    => ['type' => 'order', 'id' => '123'],
             'external'  => ['id' => 'ch_1'],
             'execution' => ['type' => 'queue', 'name' => 'ChargeJob', 'action' => null],
+            'source'    => ['app' => 'billing', 'runtime' => 'queue', 'name' => 'billing:queue'],
             'request'   => ['headers' => ['authorization' => 'secret-token'], 'body' => '{"card_number":"4242"}'],
             'response'  => ['headers' => [], 'body' => '{"error":"bad gateway"}'],
             'error'     => ['class' => 'RuntimeException', 'message' => 'bad gateway'],

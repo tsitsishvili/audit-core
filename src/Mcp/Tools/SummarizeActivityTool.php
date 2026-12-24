@@ -19,16 +19,14 @@ final class SummarizeActivityTool extends SummaryTool
     protected string $description = 'Count the activity log instead of listing it: totals, failures, the 20 most frequent actions and the 10 most frequent actor types, for one time window. '
         .'Takes the filters of search_activity. Without from and to it covers the last 24 hours; the answer states the window it used. Pass timeline=true for counts over time.';
 
-    public function schema(JsonSchema $schema): array
-    {
-        return SearchActivityTool::filterSchema($schema) + [
-            'timeline' => $schema->boolean()->description('Pass true to add counts over time: per hour for a window of up to 48 hours, per day beyond. Needs a window of at most 92 days.'),
-        ];
-    }
-
     protected function sources(): array
     {
         return [DashboardAccess::ACTIVITY];
+    }
+
+    protected function filterSchema(JsonSchema $schema): array
+    {
+        return SearchActivityTool::filterSchema($schema);
     }
 
     protected function filterRules(): array

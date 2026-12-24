@@ -14,7 +14,11 @@ use Tsitsishvili\ElasticAudit\Mcp\DocumentShaper;
 #[IsReadOnly]
 final class SearchHttpLogsTool extends AuditTool
 {
-    /** The arguments passed to the store as filters. */
+    /**
+     * The arguments passed to the store as filters.
+     *
+     * @internal Shared with the summary tools; not part of the package API.
+     */
     public const FILTERS = [...self::STRING_FILTERS, 'direction', 'success', 'timeout'];
 
     private const STRING_FILTERS = [
@@ -35,7 +39,11 @@ final class SearchHttpLogsTool extends AuditTool
         ];
     }
 
-    /** @return array<string, mixed> the filter arguments, then from and to */
+    /**
+     * @internal Shared with the summary tools; not part of the package API.
+     *
+     * @return array<string, mixed> the filter arguments, then from and to
+     */
     public static function filterSchema(JsonSchema $schema): array
     {
         return [
@@ -57,7 +65,11 @@ final class SearchHttpLogsTool extends AuditTool
         ];
     }
 
-    /** @return array<string, string> the rules of filterSchema()'s arguments */
+    /**
+     * @internal Shared with the summary tools; not part of the package API.
+     *
+     * @return array<string, string> the rules of filterSchema()'s arguments
+     */
     public static function filterRules(): array
     {
         return array_fill_keys(self::STRING_FILTERS, 'nullable|string|max:200') + [

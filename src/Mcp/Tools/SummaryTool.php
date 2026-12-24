@@ -5,11 +5,23 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
 
 use Carbon\Exceptions\InvalidFormatException;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Tsitsishvili\ElasticAudit\Mcp\SummaryWindow;
 
-/** Counts one log over a bounded time window instead of listing it. */
+/**
+ * Counts one log over a bounded time window instead of listing it.
+ *
+ * @internal Base class of the summary tools; not part of the package API.
+ */
 abstract class SummaryTool extends AuditTool
 {
+    final public function schema(JsonSchema $schema): array
+    {
+        return $this->filterSchema($schema) + [
+            'timeline' => $schema->boolean()->description('Pass true to add counts over time: per hour for a window of up to 48 hours, per day beyond. Needs a window of at most 92 days.'),
+        ];
+    }
+
     final protected function rules(): array
     {
         return $this->filterRules() + ['timeline' => 'nullable|boolean'];
@@ -42,6 +54,9 @@ abstract class SummaryTool extends AuditTool
         // Counts are not documents, so the audit record's result_count stays 0.
         return ['result' => $result, 'count' => 0, 'hidden' => []];
     }
+
+    /** @return array<string, mixed> the tool's filter arguments, from and to included */
+    abstract protected function filterSchema(JsonSchema $schema): array;
 
     /** @return array<string, mixed> the rules of the tool's filters, from and to included */
     abstract protected function filterRules(): array;

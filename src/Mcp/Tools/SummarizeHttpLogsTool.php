@@ -19,16 +19,14 @@ final class SummarizeHttpLogsTool extends SummaryTool
     protected string $description = 'Count the HTTP log instead of listing it: totals, failures, timeouts, status classes, directions, average and p95 latency, and the 20 providers with the most entries, for one time window. '
         .'Takes the filters of search_http_logs. Without from and to it covers the last 24 hours; the answer states the window it used. Pass success=false to rank providers by failed calls, and timeline=true for counts over time.';
 
-    public function schema(JsonSchema $schema): array
-    {
-        return SearchHttpLogsTool::filterSchema($schema) + [
-            'timeline' => $schema->boolean()->description('Pass true to add counts over time: per hour for a window of up to 48 hours, per day beyond. Needs a window of at most 92 days.'),
-        ];
-    }
-
     protected function sources(): array
     {
         return [DashboardAccess::HTTP];
+    }
+
+    protected function filterSchema(JsonSchema $schema): array
+    {
+        return SearchHttpLogsTool::filterSchema($schema);
     }
 
     protected function filterRules(): array

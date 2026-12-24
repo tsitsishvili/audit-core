@@ -10,6 +10,8 @@ use Carbon\CarbonInterface;
 /**
  * The time window a summary tool counts over: always bounded, and bucketed by the hour when it is
  * short enough, by the day otherwise. Both ends are stated in the application timezone.
+ *
+ * @internal Used by the summary tools; not part of the package API.
  */
 final readonly class SummaryWindow
 {

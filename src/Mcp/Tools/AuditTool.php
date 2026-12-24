@@ -53,6 +53,13 @@ abstract class AuditTool extends Tool
             throw ValidationException::withMessages(['page' => 'Only the first '.self::RESULT_WINDOW.' results can be paged. Narrow the filters, for example with a shorter from/to range, instead of asking for a later page.']);
         }
 
+        // Outside the try block, so a refusal reads as a validation message and is not audited.
+        $refusals = $this->refusals($arguments);
+
+        if ($refusals !== []) {
+            throw ValidationException::withMessages($refusals);
+        }
+
         $success = false;
         $count   = 0;
         $hidden  = [];
@@ -98,6 +105,18 @@ abstract class AuditTool extends Tool
      * @throws AccessDenied
      */
     abstract protected function answer(array $arguments, array $allowed): array;
+
+    /**
+     * Arguments that pass rules() and still cannot be answered. Nothing thrown from answer()
+     * reaches the AI, so a tool refuses them here.
+     *
+     * @param  array<string, mixed>  $arguments  validated arguments
+     * @return array<string, string> [argument => message]
+     */
+    protected function refusals(array $arguments): array
+    {
+        return [];
+    }
 
     /**
      * Captured sources of this tool that the caller may not read.

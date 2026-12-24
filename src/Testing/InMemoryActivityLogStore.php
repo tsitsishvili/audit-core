@@ -19,6 +19,9 @@ final class InMemoryActivityLogStore implements ActivityLogStore
 
     public ?ActivityLogOverview $overview = null;
 
+    /** @var list<array<string, mixed>> the filters of every overview() call, in order */
+    public array $overviewCalls = [];
+
     public int $pruneResult = 0;
 
     public function write(ActivityLogData $data): void
@@ -78,6 +81,8 @@ final class InMemoryActivityLogStore implements ActivityLogStore
 
     public function overview(array $filters): ActivityLogOverview
     {
+        $this->overviewCalls[] = $filters;
+
         return $this->overview ?? ActivityLogOverview::empty();
     }
 

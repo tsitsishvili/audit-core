@@ -19,6 +19,9 @@ final class InMemoryHttpLogStore implements HttpLogStore
 
     public ?HttpLogOverview $overview = null;
 
+    /** @var list<array<string, mixed>> the filters of every overview() call, in order */
+    public array $overviewCalls = [];
+
     public int $pruneResult = 0;
 
     public function write(HttpLogData $data): void
@@ -78,6 +81,8 @@ final class InMemoryHttpLogStore implements HttpLogStore
 
     public function overview(array $filters): HttpLogOverview
     {
+        $this->overviewCalls[] = $filters;
+
         return $this->overview ?? HttpLogOverview::empty();
     }
 

@@ -12,9 +12,12 @@ use Tsitsishvili\ElasticAudit\Storage\HttpLogOverviewBucket;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
 use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
+use Tsitsishvili\ElasticAudit\Tests\Feature\Concerns\ReadsDashboardPages;
 
 class HttpLogDashboardStoreTest extends TestCase
 {
+    use ReadsDashboardPages;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -50,6 +53,31 @@ class HttpLogDashboardStoreTest extends TestCase
             ->assertSee('70%')
             ->assertSee('stripe')
             ->assertSee('2026-12-16T10:00:00.000+04:00', false);
+    }
+
+    public function test_overview_breakdown_links_keep_the_time_window(): void
+    {
+        $fake           = new InMemoryHttpLogStore;
+        $fake->overview = new HttpLogOverview(
+            total: 10,
+            statusClasses: ['2xx' => 7, '5xx' => 3],
+            successCount: 7,
+            timeoutCount: 2,
+            directions: ['outgoing' => 8, 'incoming' => 2],
+            latencyAvgMs: 120.5,
+            latencyP95Ms: 300.0,
+            providers: [['provider' => 'stripe', 'count' => 6, 'latency_avg_ms' => 100.0]],
+            buckets: [new HttpLogOverviewBucket('2026-12-16T10:00:00.000+04:00', 10, ['2xx' => 7, '5xx' => 3], 120.5, null)],
+        );
+        $this->useStore($fake);
+
+        $window   = ['from' => '2026-12-16T00:00', 'to' => '2026-12-17T00:00'];
+        $response = $this->get(route('http-logs.overview', ['range' => 'custom'] + $window, false))->assertOk();
+        $list     = route('http-logs.logs.index', [], false);
+
+        $this->assertLinksTo($response, $list, $window + ['direction' => 'incoming']);
+        $this->assertLinksTo($response, $list, $window + ['provider' => 'stripe']);
+        $this->assertLinksTo($response, $list, $window + ['provider' => 'stripe', 'sort' => 'latency', 'dir' => 'desc']);
     }
 
     public function test_latency_chart_leaves_out_the_p95_line_when_no_bucket_has_one(): void

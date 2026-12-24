@@ -64,7 +64,7 @@
         ->values();
     $slowMax = (float) ($slowProviders->max(fn ($b) => $b['latency_avg_ms']) ?: 1);
 
-    // Deep-links from the KPI cards into the log list, scoped to the current window.
+    // Deep-links from the KPI cards and the breakdowns into the log list, scoped to the current window.
     $window   = array_filter([
         'from' => $filters['from'] ?? null,
         'to'   => $filters['to'] ?? null,
@@ -190,7 +190,7 @@
                 @foreach ($dirRows as [$label, $count, $color])
                     <div>
                         <div class="mb-1 flex items-center justify-between text-xs">
-                            <a href="{{ route('http-logs.logs.index', ['direction' => $label], false) }}"
+                            <a href="{{ $logsLink(['direction' => $label]) }}"
                                class="font-medium capitalize text-indigo-600 hover:underline dark:text-indigo-400">{{ $label }}</a>
                             <span class="text-slate-400 dark:text-slate-500">{{ number_format($count) }} · {{ round($count / $dirTotal * 100) }}%</span>
                         </div>
@@ -211,7 +211,7 @@
                 @forelse ($providerBuckets as $bucket)
                     <div>
                         <div class="mb-1 flex items-center justify-between text-xs">
-                            <a href="{{ route('http-logs.logs.index', ['provider' => $bucket['provider']], false) }}"
+                            <a href="{{ $logsLink(['provider' => $bucket['provider']]) }}"
                                class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ $bucket['provider'] }}</a>
                             <span class="text-slate-400 dark:text-slate-500">{{ number_format($bucket['count']) }}</span>
                         </div>
@@ -232,7 +232,7 @@
                     @php $avgMs = (int) round($bucket['latency_avg_ms']); @endphp
                     <div>
                         <div class="mb-1 flex items-center justify-between text-xs">
-                            <a href="{{ route('http-logs.logs.index', ['provider' => $bucket['provider'], 'sort' => 'latency', 'dir' => 'desc'], false) }}"
+                            <a href="{{ $logsLink(['provider' => $bucket['provider'], 'sort' => 'latency', 'dir' => 'desc']) }}"
                                class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ $bucket['provider'] }}</a>
                             <span class="text-slate-400 dark:text-slate-500">{{ number_format($avgMs) }} ms</span>
                         </div>

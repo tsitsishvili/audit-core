@@ -15,6 +15,7 @@
     $topAction  = $topActions->first();
     $actionMax  = (int) ($topActions->max('count') ?: 1);
     $actorMax   = (int) ($topActors->max() ?: 1);
+    $sourceMax  = (int) (collect($overview->sources)->max() ?: 1);
 
     // Time series feeding the "Activity over time" chart (success vs failed per bucket).
     $timeBuckets = $overview->buckets;
@@ -161,6 +162,29 @@
             </div>
         @empty
             <p class="text-sm text-slate-400">No data yet.</p>
+        @endforelse
+        </div>
+    </div>
+
+    {{-- Sources --}}
+    <div class="ea-panel rounded-lg border p-4">
+        <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">By source</h2>
+        <div class="mt-4 space-y-3">
+        @forelse($overview->sources as $source => $count)
+            <div>
+                <div class="mb-1 flex items-center justify-between text-xs">
+                    <a href="{{ $logsLink(['source' => $source]) }}"
+                       class="text-indigo-600 hover:underline dark:text-indigo-400">
+                        {{ $source }}
+                    </a>
+                    <span class="shrink-0 text-slate-400 dark:text-slate-500">{{ number_format($count) }} · {{ $share($count) }}%</span>
+                </div>
+                <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+                    <div class="h-full rounded-full bg-violet-500" style="width: {{ round($count / $sourceMax * 100, 1) }}%"></div>
+                </div>
+            </div>
+        @empty
+            <p class="text-sm text-slate-400">No source data yet.</p>
         @endforelse
         </div>
     </div>

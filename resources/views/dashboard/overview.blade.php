@@ -20,6 +20,7 @@
 
     $providerBuckets = $overview->providers;
     $providerMax     = collect($providerBuckets)->max('count') ?: 1;
+    $sourceMax       = collect($overview->sources)->max() ?: 1;
 
     $statusColors = ['2xx' => 'bg-emerald-500', '3xx' => 'bg-sky-500', '4xx' => 'bg-amber-500', '5xx' => 'bg-red-500'];
     $statusOrder  = ['2xx' => $c2xx, '3xx' => $c3xx, '4xx' => $c4xx, '5xx' => $c5xx];
@@ -221,6 +222,26 @@
                     </div>
                 @empty
                     <p class="text-xs text-slate-400 dark:text-slate-500">No providers yet.</p>
+                @endforelse
+            </div>
+        </div>
+
+        <div class="ea-panel rounded-lg border p-4">
+            <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Top sources <span class="text-xs font-normal text-slate-400">app &amp; runtime</span></h2>
+            <div class="mt-4 space-y-3">
+                @forelse ($overview->sources as $source => $count)
+                    <div>
+                        <div class="mb-1 flex items-center justify-between text-xs">
+                            <a href="{{ $logsLink(['source' => $source]) }}"
+                               class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{{ $source }}</a>
+                            <span class="text-slate-400 dark:text-slate-500">{{ number_format($count) }}</span>
+                        </div>
+                        <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+                            <div class="h-full bg-indigo-500" style="width: {{ round($count / $sourceMax * 100, 1) }}%"></div>
+                        </div>
+                    </div>
+                @empty
+                    <p class="text-xs text-slate-400 dark:text-slate-500">No source data yet.</p>
                 @endforelse
             </div>
         </div>

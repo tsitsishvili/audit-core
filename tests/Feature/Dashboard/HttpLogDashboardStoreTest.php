@@ -80,6 +80,26 @@ class HttpLogDashboardStoreTest extends TestCase
         $this->assertLinksTo($response, $list, $window + ['provider' => 'stripe', 'sort' => 'latency', 'dir' => 'desc']);
     }
 
+    public function test_overview_breaks_the_events_down_by_source(): void
+    {
+        $this->useStore($this->storeWithSources(['api:http' => 7, 'api:queue' => 3]));
+
+        $window   = ['from' => '2026-12-16T00:00', 'to' => '2026-12-17T00:00'];
+        $response = $this->get(route('http-logs.overview', ['range' => 'custom'] + $window, false))->assertOk();
+
+        $response->assertSeeInOrder(['Top sources', 'app & runtime', 'api:http', 'api:queue']);
+        $this->assertLinksTo($response, route('http-logs.logs.index', [], false), $window + ['source' => 'api:queue']);
+    }
+
+    public function test_overview_says_so_when_the_store_counts_no_sources(): void
+    {
+        $this->useStore($this->storeWithSources());
+
+        $this->get(route('http-logs.overview', [], false))
+            ->assertOk()
+            ->assertSee('No source data yet.');
+    }
+
     public function test_latency_chart_leaves_out_the_p95_line_when_no_bucket_has_one(): void
     {
         $this->useStore($this->storeWithBucketP95(null, null));
@@ -273,6 +293,28 @@ class HttpLogDashboardStoreTest extends TestCase
                 new HttpLogOverviewBucket('2026-12-16T10:00:00.000+00:00', 2, ['2xx' => 2], 140.0, $first),
                 new HttpLogOverviewBucket('2026-12-16T11:00:00.000+00:00', 2, ['2xx' => 2], 160.0, $second),
             ],
+        );
+
+        return $store;
+    }
+
+    /**
+     * @param  array<string, int>  $sources
+     */
+    private function storeWithSources(array $sources = []): InMemoryHttpLogStore
+    {
+        $store           = new InMemoryHttpLogStore;
+        $store->overview = new HttpLogOverview(
+            total: 10,
+            statusClasses: ['2xx' => 10],
+            successCount: 10,
+            timeoutCount: 0,
+            directions: ['outgoing' => 10],
+            latencyAvgMs: null,
+            latencyP95Ms: null,
+            providers: [],
+            buckets: [],
+            sources: $sources,
         );
 
         return $store;

@@ -139,6 +139,23 @@ class ActivityDashboardStoreTest extends TestCase
         $this->assertLinksTo($response, $list, self::WINDOW + ['actor_type' => 'system']);
     }
 
+    public function test_overview_breaks_the_events_down_by_source(): void
+    {
+        $this->useStore($this->storeWithOverview(['api:http' => 7, 'api:queue' => 3]));
+
+        $response = $this->getOverview();
+
+        $response->assertSeeInOrder(['By actor type', 'By source', 'api:http', '70%', 'api:queue', '30%']);
+        $this->assertLinksTo($response, route('activity-logs.logs.index', [], false), self::WINDOW + ['source' => 'api:queue']);
+    }
+
+    public function test_overview_says_so_when_the_store_counts_no_sources(): void
+    {
+        $this->useStore($this->storeWithOverview());
+
+        $this->getOverview()->assertSee('No source data yet.');
+    }
+
     public function test_list_offers_the_entity_types_as_a_filter(): void
     {
         $store = $this->createStub(ActivityLogStore::class);
@@ -349,7 +366,10 @@ class ActivityDashboardStoreTest extends TestCase
         ];
     }
 
-    private function storeWithOverview(): InMemoryActivityLogStore
+    /**
+     * @param  array<string, int>  $sources
+     */
+    private function storeWithOverview(array $sources = []): InMemoryActivityLogStore
     {
         $store           = new InMemoryActivityLogStore;
         $store->overview = new ActivityLogOverview(
@@ -360,6 +380,7 @@ class ActivityDashboardStoreTest extends TestCase
             distinctActions: 37,
             actorTypes: ['user' => 9, 'system' => 1],
             buckets: [new ActivityLogOverviewBucket('2026-12-16T10:00:00.000+04:00', 8, 2)],
+            sources: $sources,
         );
 
         return $store;

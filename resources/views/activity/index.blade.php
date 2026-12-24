@@ -65,6 +65,9 @@
         'service'        => 'Application',
         'execution_type' => 'Execution type',
         'execution_name' => 'Execution name',
+        'source'         => 'Source',
+        'source_app'     => 'Source app',
+        'source_runtime' => 'Source runtime',
         'success'        => 'Result',
         'from'           => 'From',
         'to'             => 'To',
@@ -129,6 +132,7 @@
                 @foreach ([
                     'action'         => ['Action', $options['actions']],
                     'actor_type'     => ['Actor type', $options['actor_types']],
+                    'entity_type'    => ['Entity type', $options['entity_types']],
                     'service'        => ['Application', $options['services']],
                     'execution_type' => ['Execution type', $options['executions']],
                 ] as $name => [$label, $values])
@@ -149,6 +153,24 @@
                     <input type="text" name="execution_name" value="{{ $filters['execution_name'] ?? '' }}"
                            placeholder="Route, job, or command" class="{{ $field }} font-mono">
                 </label>
+
+                @if ($listsSources)
+                @foreach ([
+                    'source'         => ['Exact source', $options['source_names']],
+                    'source_app'     => ['Source app', $options['source_apps']],
+                    'source_runtime' => ['Source runtime', $options['source_runtimes']],
+                ] as $name => [$label, $values])
+                    <label class="block">
+                        <span class="text-xs font-medium text-slate-500 dark:text-slate-400">{{ $label }}</span>
+                        <x-elastic-audit::select name="{{ $name }}" class="mt-1 w-full" searchable>
+                            <option value="">All</option>
+                            @foreach (array_unique(array_filter([...$values, $filters[$name] ?? null])) as $opt)
+                                <option value="{{ $opt }}" @selected(($filters[$name] ?? '') === $opt)>{{ $opt }}</option>
+                            @endforeach
+                        </x-elastic-audit::select>
+                    </label>
+                @endforeach
+                @endif
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Result</span>
@@ -181,7 +203,7 @@
             </div>
 
             {{-- Keep filters without a field (set from links) plus sort and page size when applying. --}}
-            @foreach (['actor_id', 'entity_type', 'request_id'] as $key)
+            @foreach (['actor_id', 'request_id'] as $key)
                 @isset($filters[$key])<input type="hidden" name="{{ $key }}" value="{{ $filters[$key] }}">@endisset
             @endforeach
             <input type="hidden" name="sort" value="{{ $sort }}">
@@ -231,14 +253,30 @@
                         @php
                             $ts            = $log['@timestamp'] ?? null;
                             $service       = data_get($log, 'service.name');
+                            $sourceName    = data_get($log, 'source.name');
                             $executionName = data_get($log, 'execution.name');
+                            $actorType     = data_get($log, 'actor.type');
+                            $actorId       = data_get($log, 'actor.id');
+                            $entityType    = data_get($log, 'entity.type');
+                            $entityId      = data_get($log, 'entity.id');
+                            $rowUrl        = route('activity-logs.logs.show', $log['event_id'] ?? $log['_id'], false);
                         @endphp
                         <tr class="cursor-pointer align-top transition hover:bg-indigo-50/50 dark:hover:bg-slate-900/60"
-                            data-href="{{ route('activity-logs.logs.show', $log['event_id'] ?? $log['_id'], false) }}">
+                            data-href="{{ $rowUrl }}">
                             <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400" title="{{ $ts }}">
                                 {{ $fmtTs($ts) }}
                             </td>
                             <td class="px-4 py-3 text-xs">
+                                @if ($sourceName)
+                                    <div class="mb-1">
+                                        @if ($listsSources)
+                                            <a href="{{ $withParams(['source' => $sourceName]) }}"
+                                               class="ea-focus inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 hover:text-indigo-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-indigo-400">{{ $sourceName }}</a>
+                                        @else
+                                            <span class="inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">{{ $sourceName }}</span>
+                                        @endif
+                                    </div>
+                                @endif
                                 @if ($service)
                                     <a href="{{ $withParams(['service' => $service]) }}" class="font-medium hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $service }}</a>
                                 @else
@@ -252,15 +290,32 @@
                                 </div>
                             </td>
                             <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-700 dark:text-slate-200">
-                                {{ $log['actor']['type'] ?? '—' }}
-                                @if (! empty($log['actor']['id']))
-                                    <span class="ml-1 text-xs font-normal text-slate-400 dark:text-slate-500">#{{ $log['actor']['id'] }}</span>
+                                @if ($actorType)
+                                    <a href="{{ $withParams(['actor_type' => $actorType, 'actor_id' => $actorId]) }}" title="Show this actor's activity"
+                                       class="ea-focus rounded-xs hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">
+                                        {{ $actorType }}
+                                        @if (! empty($actorId))
+                                            <span class="ml-1 text-xs font-normal text-slate-400 dark:text-slate-500">#{{ $actorId }}</span>
+                                        @endif
+                                    </a>
+                                @else
+                                    —
                                 @endif
                             </td>
-                            <td class="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">{{ $log['action'] ?? '—' }}</td>
+                            <td class="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
+                                {{-- A real link, so the detail page is reachable from the keyboard; the row's data-href needs a pointer. --}}
+                                <a href="{{ $rowUrl }}" class="ea-focus rounded-xs hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $log['action'] ?? '—' }}</a>
+                            </td>
                             <td class="whitespace-nowrap px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
-                                {{ $log['entity']['type'] ?? '—' }}
-                                <span class="text-slate-400 dark:text-slate-500">#{{ $log['entity']['id'] ?? '—' }}</span>
+                                @if ($entityType)
+                                    <a href="{{ $withParams(['entity_type' => $entityType, 'entity_id' => $entityId]) }}" title="Show this entity's history"
+                                       class="ea-focus rounded-xs hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">
+                                        {{ $entityType }}
+                                        <span class="text-slate-400 dark:text-slate-500">#{{ $entityId ?? '—' }}</span>
+                                    </a>
+                                @else
+                                    — <span class="text-slate-400 dark:text-slate-500">#{{ $entityId ?? '—' }}</span>
+                                @endif
                             </td>
                             <td class="px-4 py-3">
                                 @if ($log['success'] ?? true)

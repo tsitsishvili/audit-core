@@ -8,14 +8,18 @@ use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
+use Illuminate\Console\Events\ScheduledTaskSkipped;
 use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Events\Dispatcher;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\Queue;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
@@ -65,11 +69,14 @@ use Tsitsishvili\ElasticAudit\Support\Apm;
 use Tsitsishvili\ElasticAudit\Support\AuditFailureReporter;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
 use Tsitsishvili\ElasticAudit\Support\DashboardPrefix;
+use Tsitsishvili\ElasticAudit\Support\SourceContext;
+use WeakMap;
 
 class ElasticAuditServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->mergeConfigFrom(__DIR__.'/../config/elastic_audit.php', 'elastic_audit');
         $this->mergeConfigFrom(__DIR__.'/../config/http_logs.php', 'http_logs');
         $this->mergeConfigFrom(__DIR__.'/../config/activity_logs.php', 'activity_logs');
         $this->mergeConfigFrom(__DIR__.'/../config/elastic_audit_mcp.php', 'elastic_audit_mcp');
@@ -129,6 +136,7 @@ class ElasticAuditServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->registerAuditSourceListeners();
+        $this->registerSourceRuntimeListeners();
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'elastic-audit');
         View::composer(
             'elastic-audit::*',
@@ -156,6 +164,11 @@ class ElasticAuditServiceProvider extends ServiceProvider
                 'elastic-audit-mcp'     => [__DIR__.'/../config/elastic_audit_mcp.php' => config_path('elastic_audit_mcp.php')],
                 'elastic-audit-metrics' => [__DIR__.'/../config/elastic_audit_metrics.php' => config_path('elastic_audit_metrics.php')],
             ];
+
+            $corePublishes = [__DIR__.'/../config/elastic_audit.php' => config_path('elastic_audit.php')];
+
+            $this->publishes($corePublishes, 'elastic-audit');
+            $this->publishes($corePublishes, 'elastic-audit-config');
 
             foreach ($featurePublishes as $tag => $paths) {
                 $this->publishes($paths, $tag);
@@ -399,6 +412,81 @@ class ElasticAuditServiceProvider extends ServiceProvider
 
         $events->listen(ScheduledTaskFinished::class, $leaveScheduledTask);
         $events->listen(ScheduledTaskFailed::class, $leaveScheduledTask);
+    }
+
+    /**
+     * Track when this process is inside a queued job or a scheduled task, so
+     * captured events record source.runtime as 'queue'/'schedule' in the cases
+     * the command line cannot reveal — Horizon, `queue:listen` child processes,
+     * scheduled closures, and synchronous dispatch inside a web request.
+     */
+    private function registerSourceRuntimeListeners(): void
+    {
+        $events = $this->app['events'];
+
+        if ($this->app->runningInConsole() && $this->app->bound('request')) {
+            $request = $this->app->make('request');
+            SourceContext::rememberConsoleRequest($request);
+        }
+
+        /** @var WeakMap<object, true> $queuedJobs */
+        $queuedJobs = new WeakMap;
+
+        $events->listen(JobProcessing::class, static function (JobProcessing $event) use ($queuedJobs): void {
+            if (isset($queuedJobs[$event->job])) {
+                return;
+            }
+
+            $queuedJobs[$event->job] = true;
+            SourceContext::enterQueue();
+        });
+
+        $leaveQueue = static function (JobAttempted|JobProcessed|JobFailed $event) use ($queuedJobs): void {
+            if (! isset($queuedJobs[$event->job])) {
+                return;
+            }
+
+            unset($queuedJobs[$event->job]);
+            SourceContext::leaveQueue();
+        };
+
+        $events->listen(JobAttempted::class, $leaveQueue);
+
+        // Before Laravel 12.45 a sync job raises no JobAttempted, so its own last event
+        // ends the scope. JobFailed comes after the job's failed() method has run.
+        $leaveSyncQueue = static function (JobProcessed|JobFailed $event) use ($leaveQueue): void {
+            if ($event->job instanceof SyncJob) {
+                $leaveQueue($event);
+            }
+        };
+
+        $events->listen(JobProcessed::class, $leaveSyncQueue);
+        $events->listen(JobFailed::class, $leaveSyncQueue);
+
+        /** @var WeakMap<object, true> $scheduledTasks */
+        $scheduledTasks = new WeakMap;
+
+        $events->listen(ScheduledTaskStarting::class, static function (ScheduledTaskStarting $event) use ($scheduledTasks): void {
+            if (isset($scheduledTasks[$event->task])) {
+                return;
+            }
+
+            $scheduledTasks[$event->task] = true;
+            SourceContext::enterSchedule();
+        });
+
+        $leaveSchedule = static function (ScheduledTaskFinished|ScheduledTaskFailed|ScheduledTaskSkipped $event) use ($scheduledTasks): void {
+            if (! isset($scheduledTasks[$event->task])) {
+                return;
+            }
+
+            unset($scheduledTasks[$event->task]);
+            SourceContext::leaveSchedule();
+        };
+
+        $events->listen(ScheduledTaskFinished::class, $leaveSchedule);
+        $events->listen(ScheduledTaskFailed::class, $leaveSchedule);
+        $events->listen(ScheduledTaskSkipped::class, $leaveSchedule);
     }
 
     private function registerDashboardAssetRoute(): void

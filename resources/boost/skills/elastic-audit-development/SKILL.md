@@ -43,6 +43,9 @@ surrounding request behavior or exposing sensitive data.
    that already holds logs unless asked: records are not moved between stores.
 6. When applications share aliases, confirm each one has a stable, unique `APP_NAME`. Source identity and execution
    origin are indexed and snapshotted before queue dispatch.
+   Set `ELASTIC_AUDIT_SOURCE_APP` per deployment (it fills `source.app` and `source.name`), and in a cron-invoked
+   command declare the runtime with `SourceContext::useRuntime(SourceContext::RUNTIME_SCHEDULE)` from
+   `Tsitsishvili\ElasticAudit\Support`, or its entries read `cli`.
 7. Read `vendor/tsitsishvili/audit-core/AUDIT_LOGS.md`, `ACTIVITY_LOGS.md`, `MCP.md` or `METRICS.md` when the task
    needs details beyond this workflow, and the `README.md` of the installed driver under `vendor/tsitsishvili/` for
    its storage. Do not edit files under `vendor/`.

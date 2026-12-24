@@ -58,9 +58,9 @@ ActivityLogger::record()
 
 Capture never throws and is gated by `activity_logs.enabled`. Writes happen asynchronously on the configured queue.
 Activity jobs wait for the active database transaction to commit; a rollback discards the queued audit event so the log
-cannot claim that an uncommitted model change occurred. Application identity and execution origin are snapshotted into
-the DTO before it is queued, so a worker in another application cannot relabel the event. The Elasticsearch document ID
-is the raw `eventId` ULID, and the database driver keeps `event_id` unique.
+cannot claim that an uncommitted model change occurred. Application identity, execution origin and the source are
+snapshotted into the DTO before it is queued, so a worker in another application cannot relabel the event. The
+Elasticsearch document ID is the raw `eventId` ULID, and the database driver keeps `event_id` unique.
 
 ### Activity Configuration
 
@@ -115,8 +115,12 @@ differs from Elasticsearch. On the file driver it writes one file per UTC day un
 Activity logs are on by default and default to `elasticsearch`, so an application with only the database or the file
 driver installed sets `ACTIVITY_LOGS_DRIVER` to `database` or `file`, or sets `ACTIVITY_LOGS_ENABLED=false`.
 
-Source identity uses Laravel's existing `config('app.name')` and `config('app.env')` values. Give every application
+Service identity uses Laravel's existing `config('app.name')` and `config('app.env')` values. Give every application
 that writes to shared aliases a stable, unique `APP_NAME`.
+
+Each event also records its source: `source.app`, `source.runtime` and `source.name`, for example `api:queue`. Set
+`ELASTIC_AUDIT_SOURCE_APP` per deployment. [Event Source](AUDIT_LOGS.md#event-source) lists the runtimes and how a
+cron-invoked command declares its own.
 
 The `changes` and `metadata` maps are redacted by key name before queueing, using the same rules as the HTTP logger
 (so a model's `password` / `email` attribute diffs never reach Elasticsearch in clear text). Tune it with
@@ -143,6 +147,7 @@ Relevant environment variables:
 | `ACTIVITY_LOGS_DASHBOARD_PATH`    | `activity`      | This dashboard's subpath under the group prefix. Served at `/logger/activity`.                    |
 | `APP_NAME`                        | `Laravel`       | Application identity indexed on HTTP and activity documents. Keep it stable and unique when aliases are shared. |
 | `APP_ENV`                         | `local`         | Deployment environment indexed with the application identity.                                     |
+| `ELASTIC_AUDIT_SOURCE_APP`        | none            | Application name in `source.app` and `source.name`; falls back to `LOG_SOURCE_APP`.               |
 
 ### Create the Activity Index
 
@@ -168,6 +173,13 @@ inherit the activity log mapping, lifecycle settings, replica settings, and read
 > the command creates the next physical index with the new mapping and moves the write alias to it. Existing indices
 > stay on the read alias. Reindex old documents only if external queries require one uniform field type across all
 > index generations.
+
+> **Upgrading an existing installation:** the [source fields](AUDIT_LOGS.md#event-source) changed the strict mapping.
+> From a release that holds the new code, before any worker or web process runs that code, run
+> `php artisan activity-logs:create-index` and then `php artisan elastic-audit:health`. Then move the workers of every
+> Elastic Audit queue before the web processes: a worker on the old code cannot read an HTTP log, activity, metrics or
+> profile job queued by the new code ([queue settings](AUDIT_LOGS.md#queues)). Entries in the older indices stay
+> readable and show `—` for the source.
 
 With the v3 default lifecycle config, create or update the shared ILM policy first:
 
@@ -352,7 +364,7 @@ If an activity is recorded while an HTTP request with a W3C `traceparent` header
 {
   "@timestamp": "2026-06-04T10:00:00Z",
   "event_id": "01JX...",
-  "schema_version": 4,
+  "schema_version": 5,
   "request_id": "01JX...",
   "service": {
     "name": "billing-api",
@@ -362,6 +374,11 @@ If an activity is recorded while an HTTP request with a W3C `traceparent` header
     "type": "http",
     "name": "orders.update",
     "action": "App\\Http\\Controllers\\OrderController@update"
+  },
+  "source": {
+    "app": "billing",
+    "runtime": "http",
+    "name": "billing:http"
   },
   "trace": {
     "id": "4bf92f3577b34da6a3ce929d0e0e4736",
@@ -395,10 +412,10 @@ If an activity is recorded while an HTTP request with a W3C `traceparent` header
 }
 ```
 
-`service.*`, `execution.*`, `event_id`, `action`, `actor`, and `entity` are indexed. `changes` and `metadata` are stored
-but **not indexed** (`enabled: false`) because their keys are caller-defined. The database driver stores the same
-record in its `document` column and copies the filter fields into their own columns, so `changes` and `metadata` cannot
-be filtered there either. The file driver writes the same record as one line of JSON.
+`service.*`, `execution.*`, `source.*`, `event_id`, `action`, `actor`, and `entity` are indexed. `changes` and
+`metadata` are stored but **not indexed** (`enabled: false`) because their keys are caller-defined. The database driver
+stores the same record in its `document` column and copies the filter fields into their own columns, so `changes` and
+`metadata` cannot be filtered there either. The file driver writes the same record as one line of JSON.
 
 The document's Elasticsearch `_id` is the `event_id` ULID itself, and the database driver keeps `event_id` unique, so
 retried queue jobs overwrite the same record instead of creating duplicates. The file driver only appends: a retried
@@ -409,12 +426,20 @@ job adds a line, and reads use the last line of an `event_id`.
 When `activity_logs.dashboard.enabled` is true, the dashboard is served under the configured path (default
 `/logger/activity`):
 
-- **Overview** — total / success / failure counts, top actions, top actor types.
-- **List** — paginated, newest first, filterable by application, execution type/name, action, actor type, success,
-  entity id, and date range.
-- **Detail** — application/execution source, full event, a before/after change table, and a metadata dump. Legacy
-  malformed diff entries render
-  defensively instead of breaking the page.
+- **Overview** — total / success / failure counts, the top action, top actions, top actor types and a "By source"
+  breakdown with each value's share of the events. Cards and breakdown rows open the list for the same time window.
+- **List** — paginated, newest first, filterable by application, execution type/name, exact source, source app, source
+  runtime, action, actor type, entity type, success, entity id, and date range. An actor or entity cell opens the list
+  filtered by it, so an entity's cell shows its history. The Source cell shows the source name as a chip that filters
+  the list by it.
+- **Detail** — the entity, the action and who did it, a before/after change table, the application/execution source,
+  the source, source app and source runtime, and a metadata dump. The actor, entity, application, execution name, source
+  and request ID link to the matching activity.
+  Legacy malformed diff entries render defensively instead of breaking the page.
+
+The source filters are the `source`, `source_app` and `source_runtime` query-string parameters. Events written before
+the [source fields](AUDIT_LOGS.md#event-source) existed have no source: the list shows no chip for them and the detail
+page shows `—`.
 
 The pages read through the configured driver. On the database driver, the overview's counts and top lists differ from
 Elasticsearch in small ways listed under [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch).

@@ -17,7 +17,7 @@ interface HttpLogStore
     public function writeMany(iterable $items): void;
 
     /**
-     * @param  array<string, mixed>  $filters
+     * @param  array<string, mixed>  $filters  `source`, `source_app` and `source_runtime` match exactly; empty is ignored
      * @return array{hits: list<array<string, mixed>>, total: int}
      */
     public function search(
@@ -34,12 +34,14 @@ interface HttpLogStore
     public function find(string $eventId): ?array;
 
     /**
-     * @param  array<string, mixed>  $filters
+     * @param  array<string, mixed>  $filters  `source`, `source_app` and `source_runtime` match exactly; empty is ignored
      */
     public function overview(array $filters): HttpLogOverview;
 
     /**
-     * @return array{providers: list<string>, event_types: list<string>, services: list<string>, executions: list<string>}
+     * A store on the previous contract returns no source keys; the lists then offer no source filters.
+     *
+     * @return array{providers: list<string>, event_types: list<string>, services: list<string>, executions: list<string>, source_names?: list<string>, source_apps?: list<string>, source_runtimes?: list<string>}
      */
     public function filterOptions(): array;
 

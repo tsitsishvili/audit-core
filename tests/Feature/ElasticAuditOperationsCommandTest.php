@@ -150,6 +150,26 @@ class ElasticAuditOperationsCommandTest extends TestCase
             ->assertFailed();
     }
 
+    public function test_health_names_the_source_app(): void
+    {
+        // Without a storage driver installed, an enabled subsystem fails the run.
+        config(['http_logs.enabled' => false, 'activity_logs.enabled' => false, 'elastic_audit.source_app' => ' Admin Panel ']);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('Source: app=admin-panel.')
+            ->assertSuccessful();
+    }
+
+    public function test_health_says_events_store_only_the_runtime_without_a_source_app(): void
+    {
+        // Without a storage driver installed, an enabled subsystem fails the run.
+        config(['http_logs.enabled' => false, 'activity_logs.enabled' => false, 'elastic_audit.source_app' => null]);
+
+        $this->artisan('elastic-audit:health')
+            ->expectsOutputToContain('Source: no app is set (ELASTIC_AUDIT_SOURCE_APP); source.name holds only the runtime.')
+            ->assertSuccessful();
+    }
+
     public function test_health_command_fails_when_http_enum_config_is_invalid(): void
     {
         config([

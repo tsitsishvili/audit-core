@@ -111,15 +111,22 @@ class HttpLogDashboardController
 
         $timezone = (string) (config('app.timezone') ?: 'UTC');
 
-        $error   = null;
-        $logs    = [];
-        $total   = 0;
-        $options = [
-            'providers'   => [],
-            'event_types' => [],
-            'services'    => [],
-            'executions'  => [],
+        $error = null;
+        $logs  = [];
+        $total = 0;
+        // Also the fallback for a store that leaves out some of the lists.
+        $defaults = [
+            'providers'       => [],
+            'event_types'     => [],
+            'services'        => [],
+            'executions'      => [],
+            'source_names'    => [],
+            'source_apps'     => [],
+            'source_runtimes' => [],
         ];
+        $options = $defaults;
+        // A store on the previous contract lists no sources and ignores their filters, so the page offers none.
+        $listsSources = true;
 
         try {
             // Pass the timezone to the query only (so zone-less from/to are read in app
@@ -128,7 +135,10 @@ class HttpLogDashboardController
             $result  = $store->search([...$filters, 'timezone' => $timezone], $page, $perPage, self::SORTS[$sort], $dir);
             $logs    = $result['hits'];
             $total   = $result['total'];
-            $options = $store->filterOptions();
+            $listed  = $store->filterOptions();
+            $options = $listed + $defaults;
+
+            $listsSources = array_key_exists('source_names', $listed);
         } catch (Throwable $e) {
             $error = $this->queryError($e);
         }
@@ -144,6 +154,7 @@ class HttpLogDashboardController
             'dir'            => $dir,
             'timezone'       => $timezone,
             'options'        => $options,
+            'listsSources'   => $listsSources,
             'error'          => $error,
         ]);
     }
@@ -204,7 +215,8 @@ class HttpLogDashboardController
         $keys = [
             'provider', 'event_type', 'direction', 'status_class',
             'success', 'timeout', 'entity_id', 'request_id', 'external_id',
-            'trace_id', 'service', 'execution_type', 'execution_name', 'from', 'to',
+            'trace_id', 'service', 'execution_type', 'execution_name',
+            'source', 'source_app', 'source_runtime', 'from', 'to',
         ];
 
         $filters = [];

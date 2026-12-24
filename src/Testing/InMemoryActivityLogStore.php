@@ -19,6 +19,9 @@ final class InMemoryActivityLogStore implements ActivityLogStore
 
     public ?ActivityLogOverview $overview = null;
 
+    /** @var list<array<string, mixed>> the filters of every overview() call, in order */
+    public array $overviewCalls = [];
+
     public int $pruneResult = 0;
 
     public function write(ActivityLogData $data): void
@@ -41,10 +44,13 @@ final class InMemoryActivityLogStore implements ActivityLogStore
         string $sortDir = 'desc',
     ): array {
         $paths = [
-            'request_id' => 'request_id',
-            'trace_id'   => 'trace.id',
-            'event_id'   => 'event_id',
-            'action'     => 'action',
+            'request_id'     => 'request_id',
+            'trace_id'       => 'trace.id',
+            'event_id'       => 'event_id',
+            'action'         => 'action',
+            'source'         => 'source.name',
+            'source_app'     => 'source.app',
+            'source_runtime' => 'source.runtime',
         ];
 
         $hits = array_filter($this->records, function (array $record) use ($filters, $paths): bool {
@@ -78,16 +84,35 @@ final class InMemoryActivityLogStore implements ActivityLogStore
 
     public function overview(array $filters): ActivityLogOverview
     {
+        $this->overviewCalls[] = $filters;
+
         return $this->overview ?? ActivityLogOverview::empty();
     }
 
     public function filterOptions(): array
     {
-        return ['actions' => [], 'actor_types' => [], 'entity_types' => [], 'services' => [], 'executions' => []];
+        return [
+            'actions'         => [],
+            'actor_types'     => [],
+            'entity_types'    => [],
+            'services'        => [],
+            'executions'      => [],
+            'source_names'    => $this->distinct('source.name'),
+            'source_apps'     => $this->distinct('source.app'),
+            'source_runtimes' => $this->distinct('source.runtime'),
+        ];
     }
 
     public function prune(): int
     {
         return $this->pruneResult;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function distinct(string $path): array
+    {
+        return collect($this->records)->pluck($path)->whereNotNull()->unique()->values()->all();
     }
 }

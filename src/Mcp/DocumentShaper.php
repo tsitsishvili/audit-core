@@ -24,6 +24,7 @@ final class DocumentShaper
         'request_id'     => true,
         'service'        => ['name', 'environment'],
         'execution'      => ['type', 'name', 'action'],
+        'source'         => ['app', 'runtime', 'name'],
         'provider'       => true,
         'event_type'     => true,
         'direction'      => true,
@@ -48,7 +49,7 @@ final class DocumentShaper
     public static function activity(array $doc): array
     {
         return Arr::only($doc, [
-            'event_id', '@timestamp', 'actor', 'action', 'entity', 'changes', 'metadata', 'success', 'error', 'execution',
+            'event_id', '@timestamp', 'actor', 'action', 'entity', 'changes', 'metadata', 'success', 'error', 'execution', 'source',
         ]) + ['trace_id' => data_get($doc, 'trace.id')];
     }
 
@@ -56,7 +57,7 @@ final class DocumentShaper
     public static function httpSummary(array $doc): array
     {
         return Arr::only($doc, [
-            'event_id', '@timestamp', 'provider', 'event_type', 'direction', 'entity', 'external', 'success', 'error', 'execution',
+            'event_id', '@timestamp', 'provider', 'event_type', 'direction', 'entity', 'external', 'success', 'error', 'execution', 'source',
         ]) + [
             'trace_id' => data_get($doc, 'trace.id'),
             'http'     => Arr::only((array) ($doc['http'] ?? []), ['method', 'host', 'path', 'status_code', 'latency_ms', 'timed_out']),

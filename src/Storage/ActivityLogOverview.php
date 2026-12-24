@@ -10,6 +10,7 @@ final class ActivityLogOverview
      * @param  list<array{action: string, count: int}>  $actions  count desc, max 20
      * @param  array<string, int>  $actorTypes  max 10
      * @param  list<ActivityLogOverviewBucket>  $buckets
+     * @param  array<string, int>  $sources  source name => count, count desc, max 20
      */
     public function __construct(
         public readonly int $total,
@@ -19,6 +20,7 @@ final class ActivityLogOverview
         public readonly int $distinctActions,
         public readonly array $actorTypes,
         public readonly array $buckets,
+        public readonly array $sources = [],
     ) {}
 
     public static function empty(): self

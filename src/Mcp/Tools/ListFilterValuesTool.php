@@ -16,7 +16,7 @@ final class ListFilterValuesTool extends AuditTool
 {
     protected string $name = 'list_filter_values';
 
-    protected string $description = 'List the values that exist for the filters of search_activity and search_http_logs: actions, actor types, entity types, providers, event types, services and execution types, per log.';
+    protected string $description = 'List the values that exist for the filters of search_activity and search_http_logs: actions, actor types, entity types, providers, event types, services, execution types, source names, source apps and source runtimes, per log.';
 
     public function schema(JsonSchema $schema): array
     {

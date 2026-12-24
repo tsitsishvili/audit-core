@@ -36,7 +36,9 @@
     },
     "conflict": {
         "tsitsishvili/audit-elasticsearch": "*",
-        "tsitsishvili/elastic-audit": "<7.0"
+        "tsitsishvili/elastic-audit": "<7.1",
+        "tsitsishvili/audit-database": "<1.3",
+        "tsitsishvili/audit-file": "<1.2"
     },
     "suggest": {
         "laravel/mcp": "Required to expose a read-only MCP server so AI assistants can query audit logs.",

@@ -5,8 +5,8 @@
 
 Elastic Audit can expose its audit trail to AI assistants through a read-only [Model Context Protocol](https://modelcontextprotocol.io)
 server, built on [`laravel/mcp`](https://laravel.com/docs/mcp). An authorised person can ask Claude or ChatGPT things like
-"what changed on order 4521 last week?" or "show me everything that happened in trace `4bf9…`" and get answers from the
-activity log, the HTTP log and the metrics traces.
+"what changed on order 4521 last week?", "show me everything that happened in trace `4bf9…`" or "which provider failed
+most this week?" and get answers from the activity log, the HTTP log and the metrics traces.
 
 The server is optional and off by default. It never writes to your log store and has no tool that changes data. The
 tools work with every storage driver: they read HTTP and activity logs through the driver each subsystem uses, from
@@ -208,7 +208,7 @@ whoever runs the assistant) to be read by the model. Audit logs can hold persona
 - HTTP headers and request and response bodies are never in results, unless you set `include_http_bodies` to `true`
   (`ELASTIC_AUDIT_MCP_INCLUDE_HTTP_BODIES`). Even then they are the bodies as stored, after your redaction rules. Only
   `get_event` ever returns them.
-- HTTP summaries never include `http.url`, because URLs often carry identifiers.
+- HTTP search results never include `http.url`, because URLs often carry identifiers.
 - Activity `changes` (old and new attribute values) are always included. Keep sensitive attributes out of the log with
   the [`ActivityLoggable` redaction](ACTIVITY_LOGS.md#automatic-model-logging-the-activityloggable-trait) (`$hidden`,
   encrypted casts, `activity_logs.redaction`). Redacted values read `[REDACTED]` in MCP too.
@@ -234,8 +234,12 @@ Source: `activity`. Who changed which record, when, what changed and whether it 
 record, pass `entity_type` and `entity_id` with `order=asc`.
 
 Arguments, all optional: `entity_type`, `entity_id`, `action`, `actor_type`, `actor_id`, `service`, `execution_type`,
-`execution_name`, `trace_id`, `request_id`, `success` (boolean), `from`, `to`, `order` (`asc` or `desc`, newest first by default),
-`page`, `per_page`.
+`execution_name`, `source_name`, `source_app`, `source_runtime`, `trace_id`, `request_id`, `success` (boolean), `from`,
+`to`, `order` (`asc` or `desc`, newest first by default), `page`, `per_page`.
+
+Each result includes the [`source`](AUDIT_LOGS.md#event-source) object (`app`, `runtime`, `name`). `source_name` is the
+exact source, for example `api:queue`; the argument is not called `source` because `source` already names the log in
+[`get_event`](#get_event).
 
 ### `search_http_logs`
 
@@ -244,11 +248,59 @@ Bodies, headers and full URLs are not included.
 
 Arguments, all optional: `provider`, `event_type`, `direction` (`incoming` or `outgoing`), `status_class` (`2xx`,
 `4xx`, `5xx`), `entity_id`, `request_id`, `external_id`, `trace_id`, `service`, `execution_type`, `execution_name`,
-`success` (boolean), `timeout` (boolean, `true` for timed-out calls only), `from`, `to`, `page`, `per_page`.
+`source_name`, `source_app`, `source_runtime`, `success` (boolean), `timeout` (boolean, `true` for timed-out calls
+only), `from`, `to`, `page`, `per_page`.
+
+Each result includes the `source` object. The three source arguments work as in [`search_activity`](#search_activity).
+
+### `summarize_activity`
+
+Source: `activity`. Counts the activity log for one time window instead of listing it.
+
+Arguments, all optional: every filter of `search_activity`, `from` and `to` included, and `timeline` (boolean). There
+is no `order`, `page` or `per_page`.
+
+It returns `window` (`from`, `to`, `timezone`), `total`, `success`, `failed`, `actions` (the 20 most frequent, each
+with `action` and `count`), `distinct_actions`, `actor_types` (a count for each of the 10 most frequent) and `sources`
+(a count for each of up to 20 source names). The server's own `elastic_audit.mcp.*` entries are never counted.
+
+Without `from` and `to`, the window is the last 24 hours. With only `from`, it ends now. With only `to`, it starts 24
+hours before it. The answer always states the window it used.
+
+`timeline: true` adds `timeline.interval` (`hour` for a window of up to 48 hours, `day` beyond) and
+`timeline.buckets`, one for each hour or day, with `start`, `success` and `failed`.
+
+On the database driver, a value in `actions` or `actor_types` that is longer than its column is cut at the column width
+(see [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch)). On Elasticsearch,
+`distinct_actions` is approximate. The file driver reads the file of every day in the window (see
+[Differences from the other drivers](AUDIT_LOGS.md#differences-from-the-other-drivers)).
+
+### `summarize_http_logs`
+
+Source: `http`. Counts the HTTP log for one time window instead of listing it.
+
+Arguments, all optional: every filter of `search_http_logs`, `from` and `to` included, and `timeline` (boolean). There
+is no `page` or `per_page`.
+
+It returns `window` (`from`, `to`, `timezone`), `total`, `success`, `failed`, `timeouts`, `status_classes`,
+`directions`, `latency_ms` (`avg` and `p95`), `providers`: the 20 with the most entries, each with `provider`,
+`count` and `latency_avg_ms`, and `sources` (a count for each of up to 20 source names). With `success=false`, the
+providers are ranked by failed calls. Latencies are in milliseconds, rounded to one decimal place.
+
+Without `from` and `to`, it covers the last 24 hours. The window and `timeline` work as in
+[`summarize_activity`](#summarize_activity). Each bucket has `start`, `count`, `status_classes`, `latency_avg_ms` and
+`latency_p95_ms`.
+
+On the database driver, `latency_p95_ms` is `null` in every bucket, and a provider name longer than its column is cut
+at the column width (see [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch)). The file
+driver reads the file of every day in the window (see
+[Differences from the other drivers](AUDIT_LOGS.md#differences-from-the-other-drivers)).
 
 ### `get_event`
 
 Sources: `activity`, `http`. One entry by its `event_id`, as returned by the search tools.
+
+The entry includes its `source` object (`app`, `runtime`, `name`); the `source` argument names the log to read.
 
 Arguments: `source` (`activity` or `http`, required), `event_id` (required). An entry that does not exist answers `found: false`; a source the person may not read is refused. For `http` it returns the entry's stored fields, including `http.url`, without the `request` and `response` blocks (headers and bodies) unless `include_http_bodies` is `true`. A field the package does not list, such as one a custom storage driver adds, is left out.
 
@@ -268,12 +320,15 @@ from whichever driver stores them.
 ### `list_filter_values`
 
 Sources: `activity`, `http`. The values that exist for the filters above (actions, actor types, entity types,
-providers, event types, services, execution types) for each log the person may read. No arguments. Assistants use it
-to avoid guessing names.
+providers, event types, services, execution types) for each log the person may read, with `source_names`,
+`source_apps` and `source_runtimes` for the three source arguments. No arguments. Assistants use it to avoid guessing
+names.
 
 ## Limits
 
 - `per_page` is at most 50, and `page * per_page` is at most 10,000.
+- A summary covers at most 3,660 days, and a timeline needs a window of at most 92 days. A window over either limit,
+  and a `from` after `to`, are refused with a validation message.
 - `throttle:60,1` in the default middleware counts only requests that logged in. Laravel runs authentication before
   `throttle`, whatever their order in the list, so a request without a valid token is refused before it is counted.
   Limit those at the web server or proxy if you need to.
@@ -286,7 +341,7 @@ to avoid guessing names.
 
 ## Audit trail of MCP use
 
-Every tool call that reaches the tool is audited, including failed ones. Calls rejected by validation, including the 10,000-result window check, are not recorded. The record is an activity entry:
+Every tool call that reaches the tool is audited, including failed ones. Calls rejected by validation, including the 10,000-result window check and the summary window limits, are not recorded. The record is an activity entry:
 
 | Field         | Value                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------- |
@@ -297,6 +352,8 @@ Every tool call that reaches the tool is audited, including failed ones. Calls r
 | `success`     | `false` when the call failed                                                              |
 | `metadata`    | `arguments`, `result_count`, `hidden_sources` and `client` (the assistant's client name)  |
 
+`result_count` is 0 for `summarize_activity` and `summarize_http_logs`, because they return counts and no entries.
+
 `client` is the name the assistant's client gives itself. Nothing verifies it, so read it as a hint. Control and
 format characters are removed and the name is cut at 100 bytes.
 
@@ -306,7 +363,7 @@ being used.
 
 Two things to know:
 
-- **Some calls are not audited.** Calls rejected by argument validation (including the 10,000-result window check) never reach the audit. Calls to a tool the person cannot see are not audited either. `laravel/mcp` rejects a call to an unregistered tool as
+- **Some calls are not audited.** Calls rejected by argument validation (including the 10,000-result window check and the summary window limits) never reach the audit. Calls to a tool the person cannot see are not audited either. `laravel/mcp` rejects a call to an unregistered tool as
   "not found" before any package code runs, so there is nothing to hook. Someone without access to any source sees no
   tools and cannot probe for them, but the attempt does not appear in the trail.
 - **The audit write fails open.** If recording throws, the failure is logged and the answer is still returned. Use the

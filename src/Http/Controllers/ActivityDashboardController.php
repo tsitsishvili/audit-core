@@ -98,23 +98,33 @@ class ActivityDashboardController
 
         $timezone = (string) (config('app.timezone') ?: 'UTC');
 
-        $error   = null;
-        $logs    = [];
-        $total   = 0;
-        $options = [
-            'actions'      => [],
-            'actor_types'  => [],
-            'entity_types' => [],
-            'services'     => [],
-            'executions'   => [],
+        $error = null;
+        $logs  = [];
+        $total = 0;
+        // Also the fallback for a store that leaves out some of the lists.
+        $defaults = [
+            'actions'         => [],
+            'actor_types'     => [],
+            'entity_types'    => [],
+            'services'        => [],
+            'executions'      => [],
+            'source_names'    => [],
+            'source_apps'     => [],
+            'source_runtimes' => [],
         ];
+        $options = $defaults;
+        // A store on the previous contract lists no sources and ignores their filters, so the page offers none.
+        $listsSources = true;
 
         try {
             $store   = $this->store();
             $result  = $store->search([...$filters, 'timezone' => $timezone], $page, $perPage, self::SORTS[$sort], $dir);
             $logs    = $result['hits'];
             $total   = $result['total'];
-            $options = $store->filterOptions();
+            $listed  = $store->filterOptions();
+            $options = $listed + $defaults;
+
+            $listsSources = array_key_exists('source_names', $listed);
         } catch (Throwable $e) {
             $error = $this->queryError($e);
         }
@@ -130,6 +140,7 @@ class ActivityDashboardController
             'dir'            => $dir,
             'timezone'       => $timezone,
             'options'        => $options,
+            'listsSources'   => $listsSources,
             'error'          => $error,
         ]);
     }
@@ -187,7 +198,8 @@ class ActivityDashboardController
         $keys = [
             'action', 'actor_type', 'actor_id', 'entity_type', 'entity_id',
             'request_id', 'trace_id', 'service', 'execution_type',
-            'execution_name', 'success', 'from', 'to',
+            'execution_name', 'source', 'source_app', 'source_runtime',
+            'success', 'from', 'to',
         ];
 
         $filters = [];

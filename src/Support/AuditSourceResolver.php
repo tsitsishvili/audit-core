@@ -43,10 +43,15 @@ final class AuditSourceResolver
         ?ExecutionOrigin $override = null,
         ?Request $request = null,
     ): AuditSource {
+        $source = SourceContext::resolve();
+
         return new AuditSource(
             serviceName: $this->serviceName(),
             serviceEnvironment: $this->serviceEnvironment(),
             execution: $override ?? $this->executionOrigin($request),
+            sourceApp: $source->app,
+            sourceRuntime: $source->runtime,
+            sourceName: $source->name,
         );
     }
 

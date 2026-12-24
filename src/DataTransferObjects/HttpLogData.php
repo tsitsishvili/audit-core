@@ -13,7 +13,7 @@ use Tsitsishvili\ElasticAudit\Support\TraceContext;
 
 final readonly class HttpLogData
 {
-    public const SCHEMA_VERSION = 5;
+    public const SCHEMA_VERSION = 6;
 
     public function __construct(
         public string $eventId,

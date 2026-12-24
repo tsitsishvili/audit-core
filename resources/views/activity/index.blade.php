@@ -65,6 +65,9 @@
         'service'        => 'Application',
         'execution_type' => 'Execution type',
         'execution_name' => 'Execution name',
+        'source'         => 'Source',
+        'source_app'     => 'Source app',
+        'source_runtime' => 'Source runtime',
         'success'        => 'Result',
         'from'           => 'From',
         'to'             => 'To',
@@ -151,6 +154,22 @@
                            placeholder="Route, job, or command" class="{{ $field }} font-mono">
                 </label>
 
+                @foreach ([
+                    'source'         => ['Exact source', $options['source_names']],
+                    'source_app'     => ['Source app', $options['source_apps']],
+                    'source_runtime' => ['Source runtime', $options['source_runtimes']],
+                ] as $name => [$label, $values])
+                    <label class="block">
+                        <span class="text-xs font-medium text-slate-500 dark:text-slate-400">{{ $label }}</span>
+                        <x-elastic-audit::select name="{{ $name }}" class="mt-1 w-full" searchable>
+                            <option value="">All</option>
+                            @foreach (array_unique(array_filter([...$values, $filters[$name] ?? null])) as $opt)
+                                <option value="{{ $opt }}" @selected(($filters[$name] ?? '') === $opt)>{{ $opt }}</option>
+                            @endforeach
+                        </x-elastic-audit::select>
+                    </label>
+                @endforeach
+
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Result</span>
                     <x-elastic-audit::select name="success" class="mt-1 w-full">
@@ -232,6 +251,7 @@
                         @php
                             $ts            = $log['@timestamp'] ?? null;
                             $service       = data_get($log, 'service.name');
+                            $sourceName    = data_get($log, 'source.name');
                             $executionName = data_get($log, 'execution.name');
                             $actorType     = data_get($log, 'actor.type');
                             $actorId       = data_get($log, 'actor.id');
@@ -245,6 +265,12 @@
                                 {{ $fmtTs($ts) }}
                             </td>
                             <td class="px-4 py-3 text-xs">
+                                @if ($sourceName)
+                                    <div class="mb-1">
+                                        <a href="{{ $withParams(['source' => $sourceName]) }}"
+                                           class="ea-focus inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 hover:text-indigo-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-indigo-400">{{ $sourceName }}</a>
+                                    </div>
+                                @endif
                                 @if ($service)
                                     <a href="{{ $withParams(['service' => $service]) }}" class="font-medium hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $service }}</a>
                                 @else

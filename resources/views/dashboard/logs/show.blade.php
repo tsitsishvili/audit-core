@@ -57,6 +57,9 @@
                 'Execution type' => data_get($log, 'execution.type'),
                 'Execution name' => data_get($log, 'execution.name'),
                 'Execution action' => data_get($log, 'execution.action'),
+                'Source'         => data_get($log, 'source.name'),
+                'Source app'     => data_get($log, 'source.app'),
+                'Source runtime' => data_get($log, 'source.runtime'),
                 'Provider'       => data_get($log, 'provider'),
                 'Event type'     => data_get($log, 'event_type'),
                 'Direction'      => data_get($log, 'direction'),
@@ -112,6 +115,9 @@
                         <dt class="text-xs font-medium uppercase tracking-wide text-slate-400">{{ $label }}</dt>
                         <dd class="mt-0.5 break-all font-mono text-sm text-slate-700 dark:text-slate-300">
                             @if ($label === 'Trace ID') @include('elastic-audit::partials.trace-link', ['traceId' => $value])
+                            @elseif ($label === 'Source' && $value)
+                                <a href="{{ route('http-logs.logs.index', ['source' => $value], false) }}" title="Show matching logs"
+                                   class="ea-focus rounded-xs text-indigo-600 hover:underline dark:text-indigo-400">{{ $value }}</a>
                             @else {{ ($value === null || $value === '') ? '—' : $value }} @endif
                         </dd>
                     </div>

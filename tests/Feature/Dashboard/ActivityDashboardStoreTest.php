@@ -223,6 +223,132 @@ class ActivityDashboardStoreTest extends TestCase
             ->assertSee('paid');
     }
 
+    public function test_list_passes_the_source_filters_to_the_store(): void
+    {
+        $store = $this->createMock(ActivityLogStore::class);
+        $store->expects($this->once())
+            ->method('search')
+            ->with($this->callback(fn (array $filters): bool => ($filters['source'] ?? null) === 'api:queue'
+                && ($filters['source_app'] ?? null) === 'api'
+                && ($filters['source_runtime'] ?? null) === 'queue'))
+            ->willReturn(['hits' => [], 'total' => 0]);
+        $store->method('filterOptions')->willReturn($this->filterOptions());
+        $this->useStore($store);
+
+        $query = ['source' => 'api:queue', 'source_app' => 'api', 'source_runtime' => 'queue'];
+
+        $this->get(route('activity-logs.logs.index', $query, false))->assertOk();
+    }
+
+    public function test_list_offers_the_sources_and_keeps_an_unlisted_one_selected(): void
+    {
+        $store = $this->createStub(ActivityLogStore::class);
+        $store->method('search')->willReturn(['hits' => [], 'total' => 0]);
+        $store->method('filterOptions')->willReturn($this->filterOptions([
+            'source_names'    => ['api:http'],
+            'source_apps'     => ['api'],
+            'source_runtimes' => ['http', 'queue'],
+        ]));
+        $this->useStore($store);
+
+        $this->get(route('activity-logs.logs.index', ['source' => 'admin:queue'], false))
+            ->assertOk()
+            ->assertSee('<option value="api:http"', false)
+            ->assertSee('<option value="admin:queue" selected', false)
+            ->assertSee('name="source_app"', false)
+            ->assertSee('<option value="api"', false)
+            ->assertSee('name="source_runtime"', false)
+            ->assertSee('<option value="queue"', false);
+    }
+
+    public function test_list_renders_for_a_store_that_lists_no_sources(): void
+    {
+        $sources = ['source_names' => true, 'source_apps' => true, 'source_runtimes' => true];
+
+        $store = $this->createStub(ActivityLogStore::class);
+        $store->method('search')->willReturn(['hits' => [], 'total' => 0]);
+        $store->method('filterOptions')->willReturn(array_diff_key($this->filterOptions(['services' => ['orders-api']]), $sources));
+        $this->useStore($store);
+
+        $this->get(route('activity-logs.logs.index', [], false))
+            ->assertOk()
+            ->assertDontSee('Storage error')
+            ->assertSee('<option value="orders-api"', false)
+            ->assertSee('name="source"', false);
+    }
+
+    public function test_list_rows_show_the_source_and_filter_by_it(): void
+    {
+        $store = new InMemoryActivityLogStore;
+        $store->write(LogDataFactory::activity([
+            'eventId' => 'evt-1',
+            'source'  => LogDataFactory::source(sourceApp: 'api', sourceRuntime: 'queue'),
+        ]));
+        $this->useStore($store);
+
+        $response = $this->get(route('activity-logs.logs.index', [], false))->assertOk()->assertSee('api:queue');
+        $list     = route('activity-logs.logs.index', [], false);
+        $paging   = ['per_page' => '25', 'sort' => 'time', 'dir' => 'desc'];
+
+        $this->assertLinksTo($response, $list, $paging + ['source' => 'api:queue']);
+    }
+
+    public function test_detail_shows_the_source_and_links_it(): void
+    {
+        $store = new InMemoryActivityLogStore;
+        $store->write(LogDataFactory::activity([
+            'eventId' => 'evt-1',
+            'source'  => LogDataFactory::source(sourceApp: 'api', sourceRuntime: 'queue'),
+        ]));
+        $this->useStore($store);
+
+        $response = $this->get(route('activity-logs.logs.show', 'evt-1', false))
+            ->assertOk()
+            ->assertSeeInOrder(['Source', 'api:queue', 'Source app', 'api', 'Source runtime', 'queue'])
+            // The header chip names the source in place of the application and execution type.
+            ->assertDontSee('orders-api · http');
+
+        $this->assertLinksTo($response, route('activity-logs.logs.index', [], false), ['source' => 'api:queue']);
+    }
+
+    public function test_an_entry_written_before_the_source_fields_renders_without_one(): void
+    {
+        $store = new InMemoryActivityLogStore;
+        $store->write(LogDataFactory::activity(['eventId' => 'evt-old']));
+        unset($store->records['evt-old']['source']);
+        $this->useStore($store);
+
+        $list     = route('activity-logs.logs.index', [], false);
+        $response = $this->get($list)->assertOk()->assertSee('orders-api');
+        $this->assertSame([], $this->linkQueriesWith($response, $list, 'source'));
+
+        $response = $this->get(route('activity-logs.logs.show', 'evt-old', false))
+            ->assertOk()
+            ->assertSeeInOrder(['Source', '—', 'Source app', '—', 'Source runtime', '—'])
+            ->assertSee('orders-api · http');
+        $this->assertSame([], $this->linkQueriesWith($response, $list, 'source'));
+    }
+
+    /**
+     * Every list the store returns, empty unless overridden.
+     *
+     * @param  array<string, list<string>>  $overrides
+     * @return array<string, list<string>>
+     */
+    private function filterOptions(array $overrides = []): array
+    {
+        return $overrides + [
+            'actions'         => [],
+            'actor_types'     => [],
+            'entity_types'    => [],
+            'services'        => [],
+            'executions'      => [],
+            'source_names'    => [],
+            'source_apps'     => [],
+            'source_runtimes' => [],
+        ];
+    }
+
     private function storeWithOverview(): InMemoryActivityLogStore
     {
         $store           = new InMemoryActivityLogStore;

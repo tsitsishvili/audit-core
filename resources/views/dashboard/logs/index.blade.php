@@ -91,6 +91,9 @@
         'service'      => 'Application',
         'execution_type' => 'Execution type',
         'execution_name' => 'Execution name',
+        'source'         => 'Source',
+        'source_app'     => 'Source app',
+        'source_runtime' => 'Source runtime',
         'from'         => 'From',
         'to'           => 'To',
     ];
@@ -195,6 +198,22 @@
                            placeholder="Route, job, or command"
                            class="ea-input mt-1 h-10 w-full font-mono">
                 </label>
+
+                @foreach ([
+                    'source'         => ['Exact source', $options['source_names']],
+                    'source_app'     => ['Source app', $options['source_apps']],
+                    'source_runtime' => ['Source runtime', $options['source_runtimes']],
+                ] as $name => [$label, $values])
+                    <label class="block">
+                        <span class="text-xs font-medium text-slate-500 dark:text-slate-400">{{ $label }}</span>
+                        <x-elastic-audit::select name="{{ $name }}" class="mt-1 w-full" searchable>
+                            <option value="">All</option>
+                            @foreach (array_unique(array_filter([...$values, $filters[$name] ?? null])) as $opt)
+                                <option value="{{ $opt }}" @selected(($filters[$name] ?? '') === $opt)>{{ $opt }}</option>
+                            @endforeach
+                        </x-elastic-audit::select>
+                    </label>
+                @endforeach
 
                 <label class="block">
                     <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Direction</span>
@@ -320,6 +339,12 @@
                                 {{ $fmtTs(data_get($log, '@timestamp')) }}<span class="ml-1 text-slate-400 dark:text-slate-500" data-rel></span>
                             </td>
                             <td class="px-4 py-3 text-xs">
+                                @if (data_get($log, 'source.name'))
+                                    <div class="mb-1">
+                                        <a href="{{ $withParams(['source' => data_get($log, 'source.name')]) }}"
+                                           class="ea-focus inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 hover:text-indigo-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-indigo-400">{{ data_get($log, 'source.name') }}</a>
+                                    </div>
+                                @endif
                                 @if (data_get($log, 'service.name'))
                                     <a href="{{ $withParams(['service' => data_get($log, 'service.name')]) }}" class="font-medium hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ data_get($log, 'service.name') }}</a>
                                 @else

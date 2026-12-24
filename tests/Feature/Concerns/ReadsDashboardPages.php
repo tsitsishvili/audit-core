@@ -18,28 +18,26 @@ trait ReadsDashboardPages
      */
     protected function assertLinksTo(TestResponse $response, string $path, array $query = []): void
     {
-        $queries = [];
-
-        foreach ($this->page($response)->query('//a[@href]') ?: [] as $link) {
-            if (! $link instanceof DOMElement) {
-                continue;
-            }
-
-            $parts = parse_url($link->getAttribute('href'));
-
-            if (! is_array($parts) || ($parts['path'] ?? null) !== $path) {
-                continue;
-            }
-
-            parse_str($parts['query'] ?? '', $actual);
-            $queries[] = $actual;
-        }
+        $queries = $this->linkQueries($response, $path);
 
         $this->assertContainsEquals(
             $query,
             $queries,
             "No link to {$path} with the query ".json_encode($query).'. Its links carry: '.json_encode($queries),
         );
+    }
+
+    /**
+     * The queries of the page's links to $path that have $key.
+     *
+     * @return list<array<array-key, mixed>>
+     */
+    protected function linkQueriesWith(TestResponse $response, string $path, string $key): array
+    {
+        return array_values(array_filter(
+            $this->linkQueries($response, $path),
+            fn (array $query): bool => array_key_exists($key, $query),
+        ));
     }
 
     /**
@@ -65,6 +63,33 @@ trait ReadsDashboardPages
         parse_str((string) parse_url($card->getAttribute('href'), PHP_URL_QUERY), $query);
 
         return ['query' => $query, 'value' => $lines[1] ?? '', 'sub' => $lines[2] ?? ''];
+    }
+
+    /**
+     * The query of every link the page has to $path.
+     *
+     * @return list<array<array-key, mixed>>
+     */
+    private function linkQueries(TestResponse $response, string $path): array
+    {
+        $queries = [];
+
+        foreach ($this->page($response)->query('//a[@href]') ?: [] as $link) {
+            if (! $link instanceof DOMElement) {
+                continue;
+            }
+
+            $parts = parse_url($link->getAttribute('href'));
+
+            if (! is_array($parts) || ($parts['path'] ?? null) !== $path) {
+                continue;
+            }
+
+            parse_str($parts['query'] ?? '', $actual);
+            $queries[] = $actual;
+        }
+
+        return $queries;
     }
 
     private function page(TestResponse $response): DOMXPath

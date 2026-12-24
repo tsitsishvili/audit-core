@@ -37,6 +37,7 @@
     $service       = data_get($log, 'service.name');
     $executionType = data_get($log, 'execution.type');
     $executionName = data_get($log, 'execution.name');
+    $sourceName    = data_get($log, 'source.name');
     $requestId     = $log['request_id'] ?? null;
 
     $actor  = trim($actorType . (! empty($actorId) ? ' #' . $actorId : ''));
@@ -58,6 +59,9 @@
         'Execution type'   => [$executionType, null],
         'Execution name'   => [$executionName, $executionName ? $listLink(['execution_name' => $executionName]) : null],
         'Execution action' => [data_get($log, 'execution.action'), null],
+        'Source'           => [$sourceName, $sourceName ? $listLink(['source' => $sourceName]) : null],
+        'Source app'       => [data_get($log, 'source.app'), null],
+        'Source runtime'   => [data_get($log, 'source.runtime'), null],
         'Request ID'       => [$requestId, $requestId ? $listLink(['request_id' => $requestId]) : null],
         'Trace ID'         => [data_get($log, 'trace.id'), null],
         'Span ID'          => [data_get($log, 'trace.span_id'), null],
@@ -73,14 +77,16 @@
             <div class="min-w-0">
                 <p class="text-sm font-medium text-slate-500 dark:text-slate-400">{{ $entity ?: 'Activity event' }}</p>
                 <h1 class="mt-1 wrap-break-word font-mono text-2xl font-semibold tracking-normal text-slate-950 dark:text-slate-50">{{ $log['action'] ?? 'Activity detail' }}</h1>
-                @if ($actorType || $service)
+                @if ($actorType || $sourceName || $service)
                     <div class="mt-3 flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
                         @if ($actorType)
                             <span>by</span>
                             <span class="font-medium text-slate-800 dark:text-slate-100">{{ $actorType }}</span>
                             @if (! empty($actorId))<span class="font-mono text-xs text-slate-400 dark:text-slate-500">#{{ $actorId }}</span>@endif
                         @endif
-                        @if ($service)
+                        @if ($sourceName)
+                            <span class="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">{{ $sourceName }}</span>
+                        @elseif ($service)
                             <span class="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">{{ $service }}@if ($executionType) · {{ $executionType }}@endif</span>
                         @endif
                     </div>

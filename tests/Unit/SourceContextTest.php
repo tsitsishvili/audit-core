@@ -163,6 +163,50 @@ class SourceContextTest extends TestCase
         $this->assertArrayHasKey('source_app', config('elastic_audit'));
     }
 
+    public function test_the_package_variable_wins_over_the_legacy_one(): void
+    {
+        $names    = ['ELASTIC_AUDIT_SOURCE_APP', 'LOG_SOURCE_APP'];
+        $original = [];
+
+        foreach ($names as $name) {
+            $original[$name] = [$_SERVER[$name] ?? null, $_ENV[$name] ?? null, getenv($name)];
+        }
+
+        $read = static function (?string $package, ?string $legacy) use ($names): mixed {
+            foreach (array_combine($names, [$package, $legacy]) as $name => $value) {
+                if ($value === null) {
+                    unset($_SERVER[$name], $_ENV[$name]);
+                    putenv($name);
+                } else {
+                    $_SERVER[$name] = $_ENV[$name] = $value;
+                    putenv("{$name}={$value}");
+                }
+            }
+
+            return (require __DIR__.'/../../config/elastic_audit.php')['source_app'];
+        };
+
+        try {
+            $this->assertSame('first', $read('first', 'second'));
+            $this->assertSame('second', $read(null, 'second'));
+            $this->assertNull($read(null, null));
+        } finally {
+            foreach ($original as $name => [$server, $env, $process]) {
+                unset($_SERVER[$name], $_ENV[$name]);
+
+                if ($server !== null) {
+                    $_SERVER[$name] = $server;
+                }
+
+                if ($env !== null) {
+                    $_ENV[$name] = $env;
+                }
+
+                putenv($process === false ? $name : "{$name}={$process}");
+            }
+        }
+    }
+
     public function test_unreadable_configuration_falls_back_to_the_sapi_runtime(): void
     {
         $config = $this->app['config'];

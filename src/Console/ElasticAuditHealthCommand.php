@@ -17,6 +17,7 @@ use Tsitsishvili\ElasticAudit\Storage\UnknownStoreDriver;
 use Tsitsishvili\ElasticAudit\Support\HealthReport;
 use Tsitsishvili\ElasticAudit\Support\MetricsHealth;
 use Tsitsishvili\ElasticAudit\Support\QueuedSubsystemHealth;
+use Tsitsishvili\ElasticAudit\Support\SourceContext;
 
 class ElasticAuditHealthCommand extends Command
 {
@@ -100,6 +101,14 @@ class ElasticAuditHealthCommand extends Command
                 'Service identity: app.name is still the framework default "'.self::DEFAULT_APP_NAME.'". '
                 .'Set a stable, unique APP_NAME in every application writing to shared aliases.'
             );
+        }
+
+        $sourceApp = SourceContext::resolve()->app;
+
+        if ($sourceApp === null) {
+            $report->info('Source: no app is set (ELASTIC_AUDIT_SOURCE_APP); source.name holds only the runtime.');
+        } else {
+            $report->success("Source: app={$sourceApp}.");
         }
     }
 

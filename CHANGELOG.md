@@ -19,6 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   custom store that extends them now runs. `InMemoryHttpLogStore` and `InMemoryActivityLogStore` record the filters of
   each `overview()` call in `$overviewCalls`.
 
+### Changed
+
+- The activity list has an entity type filter, and its actor and entity cells link to the list filtered by that value,
+  so an entity's cell opens its history. The action is a link to the detail page, which makes the page reachable from
+  the keyboard.
+- The activity detail page leads with the entity, the action and who did it. Its details link the actor, entity,
+  application, execution name and request ID to the matching activity, and show the event ID. The change table marks
+  the old and new values, counts the changed fields, and says when an event recorded no previous value.
+- The activity overview's fourth card shows the top action and its count and opens that action's events; the number of
+  distinct actions moved to the "Top actions" heading. Breakdown rows show each value's share of the events.
+- Breakdown links on the HTTP and activity overviews keep the overview's time window, like the stat cards. They opened
+  the unfiltered list before. Applications that published the views with `--tag=elastic-audit-views` keep the previous
+  pages until they publish them again.
+
 ## [1.3.0] - 2026-12-24
 
 ### Added

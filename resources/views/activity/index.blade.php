@@ -129,6 +129,7 @@
                 @foreach ([
                     'action'         => ['Action', $options['actions']],
                     'actor_type'     => ['Actor type', $options['actor_types']],
+                    'entity_type'    => ['Entity type', $options['entity_types']],
                     'service'        => ['Application', $options['services']],
                     'execution_type' => ['Execution type', $options['executions']],
                 ] as $name => [$label, $values])
@@ -181,7 +182,7 @@
             </div>
 
             {{-- Keep filters without a field (set from links) plus sort and page size when applying. --}}
-            @foreach (['actor_id', 'entity_type', 'request_id'] as $key)
+            @foreach (['actor_id', 'request_id'] as $key)
                 @isset($filters[$key])<input type="hidden" name="{{ $key }}" value="{{ $filters[$key] }}">@endisset
             @endforeach
             <input type="hidden" name="sort" value="{{ $sort }}">
@@ -232,9 +233,14 @@
                             $ts            = $log['@timestamp'] ?? null;
                             $service       = data_get($log, 'service.name');
                             $executionName = data_get($log, 'execution.name');
+                            $actorType     = data_get($log, 'actor.type');
+                            $actorId       = data_get($log, 'actor.id');
+                            $entityType    = data_get($log, 'entity.type');
+                            $entityId      = data_get($log, 'entity.id');
+                            $rowUrl        = route('activity-logs.logs.show', $log['event_id'] ?? $log['_id'], false);
                         @endphp
                         <tr class="cursor-pointer align-top transition hover:bg-indigo-50/50 dark:hover:bg-slate-900/60"
-                            data-href="{{ route('activity-logs.logs.show', $log['event_id'] ?? $log['_id'], false) }}">
+                            data-href="{{ $rowUrl }}">
                             <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400" title="{{ $ts }}">
                                 {{ $fmtTs($ts) }}
                             </td>
@@ -252,15 +258,32 @@
                                 </div>
                             </td>
                             <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-700 dark:text-slate-200">
-                                {{ $log['actor']['type'] ?? '—' }}
-                                @if (! empty($log['actor']['id']))
-                                    <span class="ml-1 text-xs font-normal text-slate-400 dark:text-slate-500">#{{ $log['actor']['id'] }}</span>
+                                @if ($actorType)
+                                    <a href="{{ $withParams(['actor_type' => $actorType, 'actor_id' => $actorId]) }}" title="Show this actor's activity"
+                                       class="ea-focus rounded-xs hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">
+                                        {{ $actorType }}
+                                        @if (! empty($actorId))
+                                            <span class="ml-1 text-xs font-normal text-slate-400 dark:text-slate-500">#{{ $actorId }}</span>
+                                        @endif
+                                    </a>
+                                @else
+                                    —
                                 @endif
                             </td>
-                            <td class="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">{{ $log['action'] ?? '—' }}</td>
+                            <td class="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
+                                {{-- A real link, so the detail page is reachable from the keyboard; the row's data-href needs a pointer. --}}
+                                <a href="{{ $rowUrl }}" class="ea-focus rounded-xs hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">{{ $log['action'] ?? '—' }}</a>
+                            </td>
                             <td class="whitespace-nowrap px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
-                                {{ $log['entity']['type'] ?? '—' }}
-                                <span class="text-slate-400 dark:text-slate-500">#{{ $log['entity']['id'] ?? '—' }}</span>
+                                @if ($entityType)
+                                    <a href="{{ $withParams(['entity_type' => $entityType, 'entity_id' => $entityId]) }}" title="Show this entity's history"
+                                       class="ea-focus rounded-xs hover:text-indigo-600 hover:underline dark:hover:text-indigo-400">
+                                        {{ $entityType }}
+                                        <span class="text-slate-400 dark:text-slate-500">#{{ $entityId ?? '—' }}</span>
+                                    </a>
+                                @else
+                                    — <span class="text-slate-400 dark:text-slate-500">#{{ $entityId ?? '—' }}</span>
+                                @endif
                             </td>
                             <td class="px-4 py-3">
                                 @if ($log['success'] ?? true)

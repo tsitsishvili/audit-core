@@ -1049,7 +1049,8 @@ Once the package is installed it is served (by default) at:
 It provides three views:
 
 - **Overview** — totals, success rate, 4xx/5xx counts, average/p95 latency, a throughput chart, and breakdowns by
-  status class and provider.
+  status class, direction and provider. Cards and the direction and provider rows open the logs for the same time
+  window.
 - **Logs** — a paginated, filterable table (application, execution type/name, provider, event type, direction, status
   class, success, entity id, and a date range). Each row links to its detail view.
 - **Log detail** — application/execution source, full operational metadata, sanitized request/response headers, body

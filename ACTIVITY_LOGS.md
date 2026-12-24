@@ -409,12 +409,14 @@ job adds a line, and reads use the last line of an `event_id`.
 When `activity_logs.dashboard.enabled` is true, the dashboard is served under the configured path (default
 `/logger/activity`):
 
-- **Overview** — total / success / failure counts, top actions, top actor types.
-- **List** — paginated, newest first, filterable by application, execution type/name, action, actor type, success,
-  entity id, and date range.
-- **Detail** — application/execution source, full event, a before/after change table, and a metadata dump. Legacy
-  malformed diff entries render
-  defensively instead of breaking the page.
+- **Overview** — total / success / failure counts, the top action, top actions and top actor types with each value's
+  share of the events. Cards and breakdown rows open the list for the same time window.
+- **List** — paginated, newest first, filterable by application, execution type/name, action, actor type, entity type,
+  success, entity id, and date range. An actor or entity cell opens the list filtered by it, so an entity's cell shows
+  its history.
+- **Detail** — the entity, the action and who did it, a before/after change table, the application/execution source,
+  and a metadata dump. The actor, entity, application, execution name and request ID link to the matching activity.
+  Legacy malformed diff entries render defensively instead of breaking the page.
 
 The pages read through the configured driver. On the database driver, the overview's counts and top lists differ from
 Elasticsearch in small ways listed under [Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch).

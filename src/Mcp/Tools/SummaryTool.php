@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
 
+use Carbon\Exceptions\InvalidFormatException;
 use Tsitsishvili\ElasticAudit\Mcp\SummaryWindow;
 
 /** Counts one log over a bounded time window instead of listing it. */
@@ -16,7 +17,14 @@ abstract class SummaryTool extends AuditTool
 
     final protected function refusals(array $arguments): array
     {
-        return $this->window($arguments)->refusals($this->wantsTimeline($arguments));
+        // The `date` rule accepts dates past the year 9999, which cannot be read back once formatted.
+        try {
+            $window = $this->window($arguments);
+        } catch (InvalidFormatException) {
+            return ['from' => 'The from/to range cannot be read. Use dates between the years 1 and 9999.'];
+        }
+
+        return $window->refusals($this->wantsTimeline($arguments));
     }
 
     final protected function answer(array $arguments, array $allowed): array

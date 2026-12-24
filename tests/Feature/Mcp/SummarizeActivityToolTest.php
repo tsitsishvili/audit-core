@@ -97,6 +97,24 @@ class SummarizeActivityToolTest extends TestCase
             ]);
     }
 
+    public function test_action_rows_hold_only_the_action_and_its_count(): void
+    {
+        $this->activity->overview = new ActivityLogOverview(
+            total: 3100,
+            successCount: 3100,
+            failureCount: 0,
+            actions: [['action' => 'order.updated', 'count' => 3100, 'note' => 'internal-only']],
+            distinctActions: 1,
+            actorTypes: ['user' => 3100],
+            buckets: [],
+        );
+
+        $this->summarize([])
+            ->assertOk()
+            ->assertStructuredContentPath('actions.0', ['action' => 'order.updated', 'count' => 3100])
+            ->assertDontSee('internal-only');
+    }
+
     public function test_the_filters_reach_the_store_without_the_servers_own_entries(): void
     {
         $filters = ['entity_type' => 'order', 'entity_id' => '4521', 'success' => true];

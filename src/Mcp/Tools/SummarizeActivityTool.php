@@ -46,10 +46,13 @@ final class SummarizeActivityTool extends SummaryTool
         $overview = app(ActivityLogStore::class)->overview($filters);
 
         $summary = [
-            'total'            => $overview->total,
-            'success'          => $overview->successCount,
-            'failed'           => $overview->failureCount,
-            'actions'          => $overview->actions,
+            'total'   => $overview->total,
+            'success' => $overview->successCount,
+            'failed'  => $overview->failureCount,
+            'actions' => array_map(fn (array $row): array => [
+                'action' => (string) $row['action'],
+                'count'  => (int) $row['count'],
+            ], $overview->actions),
             'distinct_actions' => $overview->distinctActions,
             'actor_types'      => $overview->actorTypes,
         ];

@@ -177,6 +177,15 @@ class SummarizeHttpLogsToolTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_a_date_that_cannot_be_read_is_a_validation_message_and_is_not_audited(): void
+    {
+        $this->summarize(['from' => '2026-12-01 +9000 years'])->assertHasErrors(['cannot be read']);
+        $this->summarize(['to' => '2026-12-01 +9000 years'])->assertHasErrors(['cannot be read']);
+
+        $this->assertSame([], $this->http->overviewCalls);
+        Queue::assertNothingPushed();
+    }
+
     public function test_a_store_failure_is_the_generic_error_and_is_audited(): void
     {
         $broken = Mockery::mock(HttpLogStore::class);

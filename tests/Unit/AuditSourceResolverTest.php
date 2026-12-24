@@ -10,6 +10,7 @@ use Illuminate\Routing\Route;
 use stdClass;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ExecutionOrigin;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
+use Tsitsishvili\ElasticAudit\Support\SourceContext;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
 class AuditSourceResolverTest extends TestCase
@@ -140,6 +141,26 @@ class AuditSourceResolverTest extends TestCase
 
         $this->assertSame('console', $resolver->resolve()->execution->type);
         $this->assertSame('schedule:run', $resolver->resolve()->execution->name);
+    }
+
+    public function test_resolve_carries_the_source_app_runtime_and_name(): void
+    {
+        config(['elastic_audit.source_app' => 'api']);
+        SourceContext::useRuntime(SourceContext::RUNTIME_QUEUE);
+
+        $source = app(AuditSourceResolver::class)->resolve();
+
+        $this->assertSame(['api', 'queue', 'api:queue'], [$source->sourceApp, $source->sourceRuntime, $source->sourceName]);
+    }
+
+    public function test_an_explicit_execution_origin_does_not_change_the_source_runtime(): void
+    {
+        SourceContext::useRuntime(SourceContext::RUNTIME_SCHEDULE);
+
+        $source = app(AuditSourceResolver::class)->resolve(ExecutionOrigin::manual('invoice.expiry'));
+
+        $this->assertSame('manual', $source->execution->type);
+        $this->assertSame('schedule', $source->sourceRuntime);
     }
 
     public function test_explicit_origin_overrides_automatic_origin(): void

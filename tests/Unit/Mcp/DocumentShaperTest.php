@@ -89,8 +89,9 @@ class DocumentShaperTest extends TestCase
         $record = HttpLogRecord::fromData(LogDataFactory::http());
 
         // What the shaper lists is what reaches the AI vendor, so a field added to the record is added there on purpose.
-        $this->assertSame($record, DocumentShaper::httpDetail($record + ['_id' => 'doc-1'], true));
-        $this->assertSame(Arr::except($record, ['request', 'response']), DocumentShaper::httpDetail($record, false));
+        // `source` is in the record but not listed for MCP yet.
+        $this->assertSame(Arr::except($record, ['source']), DocumentShaper::httpDetail($record + ['_id' => 'doc-1'], true));
+        $this->assertSame(Arr::except($record, ['source', 'request', 'response']), DocumentShaper::httpDetail($record, false));
     }
 
     public function test_http_detail_leaves_out_fields_it_does_not_list(): void

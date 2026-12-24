@@ -10,5 +10,8 @@ final readonly class AuditSource
         public string $serviceName,
         public ?string $serviceEnvironment,
         public ExecutionOrigin $execution,
+        public ?string $sourceApp = null,
+        public ?string $sourceRuntime = null,
+        public ?string $sourceName = null,
     ) {}
 }

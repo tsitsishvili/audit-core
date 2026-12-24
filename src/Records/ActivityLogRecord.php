@@ -29,6 +29,12 @@ final class ActivityLogRecord
                 'name'   => $source?->execution->name,
                 'action' => $source?->execution->action,
             ],
+            'source' => [
+                // isset() guards serialized jobs queued before source fields existed.
+                'app'     => isset($source->sourceApp) ? $source->sourceApp : null,
+                'runtime' => isset($source->sourceRuntime) ? $source->sourceRuntime : null,
+                'name'    => isset($source->sourceName) ? $source->sourceName : null,
+            ],
             'trace' => [
                 // isset() guards serialized jobs queued before trace fields existed.
                 'id'          => isset($d->traceId) ? $d->traceId : null,

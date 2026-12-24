@@ -29,6 +29,12 @@ final class HttpLogRecord
                 'name'   => $source?->execution->name,
                 'action' => $source?->execution->action,
             ],
+            'source' => [
+                // isset() guards serialized jobs queued before source fields existed.
+                'app'     => isset($source->sourceApp) ? $source->sourceApp : null,
+                'runtime' => isset($source->sourceRuntime) ? $source->sourceRuntime : null,
+                'name'    => isset($source->sourceName) ? $source->sourceName : null,
+            ],
             'provider'       => (string) $d->provider->value,
             'event_type'     => (string) $d->eventType->value,
             'direction'      => $d->direction->value,

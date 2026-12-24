@@ -39,6 +39,11 @@ class LogHttpRequestJobTest extends TestCase
         $this->job->handle($store);
     }
 
+    public function test_http_records_are_at_schema_version_6(): void
+    {
+        $this->assertSame(6, HttpLogData::SCHEMA_VERSION);
+    }
+
     public function test_job_uses_queue_from_config(): void
     {
         $this->assertSame('default', $this->job->queue);

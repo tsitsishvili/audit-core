@@ -8,8 +8,16 @@ use Illuminate\Http\Request;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
-use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogContext;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogData;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
+use Tsitsishvili\ElasticAudit\Enums\HttpDirection;
 use Tsitsishvili\ElasticAudit\Support\SourceContext;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
+use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
 class SourceContextTest extends TestCase
@@ -110,12 +118,29 @@ class SourceContextTest extends TestCase
 
     public function test_both_subsystems_share_one_configured_app_name(): void
     {
-        $this->markTestIncomplete('Task 2');
-
         config()->set('elastic_audit.source_app', 'admin');
+        $payload = new RedactedHttpPayload([], null, null, null, false);
 
-        $this->assertSame('admin', app(AuditSourceResolver::class)->resolve()->sourceApp);
-        $this->assertSame('admin', app(AuditSourceResolver::class)->resolve()->sourceApp);
+        $http = HttpLogData::make(
+            provider: TestProvider::Delivery,
+            eventType: TestEventType::DeliveryOrderCreate,
+            direction: HttpDirection::Outgoing,
+            httpMethod: 'POST',
+            httpUrl: 'https://delivery.example/orders',
+            latencyMs: 50,
+            context: HttpLogContext::forEntity(entityType: TestEntityType::Order, entityId: '1'),
+            request: $payload,
+            response: $payload,
+        );
+        $activity = ActivityLogData::make('order.updated', ActivityLogContext::forActor(
+            actorType: 'user',
+            actorId: 5,
+            entityType: 'order',
+            entityId: '10',
+        ));
+
+        $this->assertSame('admin', $http->source->sourceApp);
+        $this->assertSame('admin', $activity->source->sourceApp);
     }
 
     #[DataProvider('valuesThatAreNotAName')]

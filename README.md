@@ -45,6 +45,7 @@ Publish the config files you need:
 php artisan vendor:publish --tag=elastic-audit-http       # config/http_logs.php and the enum stubs
 php artisan vendor:publish --tag=elastic-audit-activity   # config/activity_logs.php
 php artisan vendor:publish --tag=elastic-audit-mcp        # config/elastic_audit_mcp.php
+php artisan vendor:publish --tag=elastic-audit-config     # config/elastic_audit.php
 ```
 
 | Env variable | Config key | Default |
@@ -61,11 +62,18 @@ php artisan vendor:publish --tag=elastic-audit-mcp        # config/elastic_audit
 | `ACTIVITY_LOGS_RETENTION_DAYS` | `activity_logs.retention_days` | `360` |
 | `ACTIVITY_LOGS_DASHBOARD_ENABLED` | `activity_logs.dashboard.enabled` | `true` |
 | `ELASTIC_AUDIT_DASHBOARD_PREFIX` | `*.dashboard.prefix` | `logger` |
+| `ELASTIC_AUDIT_SOURCE_APP` | `elastic_audit.source_app` | none |
 | `ELASTIC_AUDIT_MCP_ENABLED` | `elastic_audit_mcp.enabled` | `false` |
 
 The driver is one of `elasticsearch`, `database` or `file`, chosen per subsystem. It is set in `.env`, so environments
 can differ (log files locally and Elasticsearch in production, for example), as long as the package of the driver an
-environment names is installed there. The config files hold more keys (job retries, body limits, redaction); the
+environment names is installed there.
+
+Set `ELASTIC_AUDIT_SOURCE_APP` per deployment, so that HTTP and activity entries name the application that wrote them
+([Event Source](AUDIT_LOGS.md#event-source)). A command that cron invokes declares its runtime with
+`SourceContext::useRuntime()`; otherwise its entries read `cli`.
+
+The config files hold more keys (job retries, body limits, redaction); the
 [configuration reference](AUDIT_LOGS.md#configuration-reference) and the
 [activity configuration](ACTIVITY_LOGS.md#activity-configuration) list them, the
 [MCP guide](MCP.md#configuration-reference) lists the MCP server's, and each driver's README lists its own.

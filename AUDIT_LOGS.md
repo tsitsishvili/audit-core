@@ -32,6 +32,7 @@ status codes, entity context, and sanitized request/response payload previews. I
 - [Configuration Reference](#configuration-reference)
 - [Register Application Enums](#register-application-enums)
 - [What Gets Logged](#what-gets-logged)
+- [Event Source](#event-source)
 - [Create Elasticsearch Index](#create-elasticsearch-index)
 - [Database Storage](#database-storage)
 - [File Storage](#file-storage)
@@ -141,6 +142,7 @@ config/activity_logs.php
 config/elastic_audit_mcp.php
 config/log_elasticsearch.php        # with the Elasticsearch driver
 config/elastic_audit_metrics.php    # with the Elasticsearch driver
+config/elastic_audit.php            # the source app
 app/Enums/ElasticAudit/Provider.php
 app/Enums/ElasticAudit/EventType.php
 app/Enums/ElasticAudit/EntityType.php
@@ -174,6 +176,7 @@ manifest-allowlisted route, so a missing or stale published copy does not break 
 ```dotenv
 APP_NAME=my_app
 APP_ENV=production
+ELASTIC_AUDIT_SOURCE_APP=api
 
 HTTP_LOGS_ENABLED=true
 HTTP_LOGS_DRIVER=elasticsearch
@@ -221,6 +224,7 @@ AUDIT_FILE_PATH=/var/log/my_app/audit
 |---------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------|
 | `APP_NAME`                                  | Application identity indexed on both HTTP and activity documents. Keep it stable and unique when aliases are shared.               |
 | `APP_ENV`                                   | Deployment environment indexed with the application identity.                                                                      |
+| `ELASTIC_AUDIT_SOURCE_APP`                  | Name of this application in `source.app` and `source.name`, for example `api`. Falls back to `LOG_SOURCE_APP`. See [Event Source](#event-source). |
 | `HTTP_LOGS_ENABLED`                         | Set to `true` to enable logging.                                                                                                   |
 | `HTTP_LOGS_DRIVER`                          | Storage driver for HTTP logs: `elasticsearch` (default), `database` or `file`. See [Database Storage](#database-storage) and [File Storage](#file-storage). |
 | `HTTP_LOGS_QUEUE`                           | Queue name for log jobs.                                                                                                           |
@@ -266,8 +270,21 @@ my_app_http_logs_write
 
 ## Configuration Reference
 
-Application identity is read from Laravel's existing `config('app.name')` and `config('app.env')` values; the package
-does not add a separate source configuration file.
+Service identity (`service.*`) is read from Laravel's existing `config('app.name')` and `config('app.env')` values. The
+source app of [Event Source](#event-source) has its own setting.
+
+### `elastic_audit.php`
+
+Settings shared by HTTP and activity logs. Publish it with `--tag=elastic-audit-config` (or `elastic-audit`); the
+environment variable works without publishing it.
+
+| Key          | Default                    | Description                                                                                                      |
+|--------------|----------------------------|------------------------------------------------------------------------------------------------------------------|
+| `source_app` | `ELASTIC_AUDIT_SOURCE_APP` | Name of the application, written to `source.app`. Falls back to `LOG_SOURCE_APP`. Unset or blank stores no name. |
+
+The value is lowercased, each run of characters outside `a-z`, `0-9`, `.`, `_` and `-` becomes `-`, and the result is
+cut to 64 characters and trimmed of `-`. `php artisan elastic-audit:health` prints the app it uses, or says that none
+is set.
 
 ### `http_logs.php`
 
@@ -433,6 +450,9 @@ data, and failure information.
 | `execution.type`    | `http`, `queue`, `schedule` (unnamed), `console`, `manual`, or `unknown`.                |
 | `execution.name`    | Route name/template, queue job class, Artisan command, or explicit manual name.          |
 | `execution.action`  | Controller action or explicit manual action when available.                              |
+| `source.app`        | Name of the application from `elastic_audit.source_app`, or null. See [Event Source](#event-source). |
+| `source.runtime`    | `http`, `queue`, `schedule` or `cli`.                                                    |
+| `source.name`       | `{app}:{runtime}`, for example `api:queue`; the runtime alone without an app.            |
 | `trace.id`          | Optional trace id from the context, `traceparent`, or the active metrics trace.           |
 | `trace.span_id`     | Optional span id from the context, `traceparent`, or the active metrics trace.            |
 | `provider`          | Provider enum value, for example `delivery` or `payment`.                                 |
@@ -467,15 +487,78 @@ retries overwrite the same event instead of creating duplicates, while separate 
 `request_id` remain distinct. Both drivers return the same record shape, so the dashboard and the MCP tools read the
 same fields whichever stores it.
 
-Source fields are captured before queue dispatch. This matters when several applications share both Elasticsearch
-aliases and queue infrastructure: a worker from another application indexes the source stored by the emitter instead
-of resolving its own identity. The package does not store stack traces, source file paths, raw request URLs, or query
-strings as execution origin.
+Service, execution and source fields are captured before queue dispatch. This matters when several applications share
+both Elasticsearch aliases and queue infrastructure: a worker from another application indexes the source stored by the
+emitter instead of resolving its own identity. The package does not store stack traces, source file paths, raw request
+URLs, or query strings as execution origin.
 
 For outgoing requests the origin is resolved when each request is sent, not when `HttpLog::make()` builds the client.
 A configured client may be built once and reused across requests, jobs, and commands; every call records the context
 that actually issued it. This differs from the capture-sampling decision, which is deliberately fixed for the lifetime
 of one audited `PendingRequest` so retries sample together.
+
+## Event Source
+
+HTTP and activity entries carry a short label for the application and the kind of process that wrote them. It sits
+next to `service.*` and `execution.*`, which keep their values.
+
+| Field            | Value                                                                              |
+|------------------|------------------------------------------------------------------------------------|
+| `source.app`     | `elastic_audit.source_app`, normalized (see [`elastic_audit.php`](#elastic_auditphp)), or null. |
+| `source.runtime` | `http`, `queue`, `schedule` or `cli`, found when the event is captured.            |
+| `source.name`    | `{app}:{runtime}`, for example `api:queue`; the runtime alone without an app.      |
+
+Set the app once per deployment, then rebuild the config cache if you use one:
+
+```dotenv
+ELASTIC_AUDIT_SOURCE_APP=api
+```
+
+`LOG_SOURCE_APP` is read when `ELASTIC_AUDIT_SOURCE_APP` is not set.
+
+The runtime is detected:
+
+| `source.runtime` | When the event is captured                                                                               |
+|------------------|----------------------------------------------------------------------------------------------------------|
+| `http`           | During a web request.                                                                                    |
+| `queue`          | Inside a queued job, including Horizon, `queue:listen` children and sync dispatch. Also anywhere else in a `queue:work`, `queue:listen`, `horizon` or `horizon:work` process. |
+| `schedule`       | In a scheduled closure inside `schedule:run` or `schedule:work`, or elsewhere in one of those processes. |
+| `cli`            | In any other console process.                                                                            |
+
+A queued job or a scheduled task counts before the request around it, so a job dispatched synchronously during a web
+request is `queue`. `source.runtime` does not follow `execution.type`: an `executionOrigin` passed to one call changes
+`execution.*` only.
+
+### Declaring the runtime
+
+A scheduled Artisan command runs in a process of its own, which looks like a command started by hand, so it reports
+`cli`. The same is true of a command that a crontab starts directly. Such an entry point declares its runtime in code
+with `Tsitsishvili\ElasticAudit\Support\SourceContext`. A declared runtime wins over detection and covers everything
+captured while it is in force, including `ActivityLoggable` model events. There is no runtime setting.
+
+`useRuntime()` lasts for the rest of the process, or until `useRuntime(null)` restores detection. Use it where the
+process does one thing, such as a command started by cron:
+
+```php
+use Tsitsishvili\ElasticAudit\Support\SourceContext;
+
+public function handle(): void
+{
+    SourceContext::useRuntime(SourceContext::RUNTIME_SCHEDULE);
+
+    // ...
+}
+```
+
+`asRuntime()` covers one block, returns what the callback returns and restores the previous value even when the
+callback throws. Prefer it in a long-running process:
+
+```php
+SourceContext::asRuntime(SourceContext::RUNTIME_SCHEDULE, fn () => $this->syncOrders());
+```
+
+The constants are `RUNTIME_HTTP`, `RUNTIME_QUEUE`, `RUNTIME_SCHEDULE` and `RUNTIME_CLI`. Any other value throws an
+`InvalidArgumentException`.
 
 ## Create Elasticsearch Index
 
@@ -509,6 +592,10 @@ the HTTP log mapping, lifecycle settings, replica settings, and read alias.
 
 Adding `service.*` and `execution.*` changes the strict mapping. Existing installations must run the create-index
 command once after upgrading; old documents remain on the read alias without these fields.
+
+Adding `source.*` changes it again. It needs `tsitsishvili/elastic-audit` 7.1 or later: run `http-logs:create-index` and
+then `elastic-audit:health` before the new code takes traffic. The driver's
+[Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/v7.x/UPGRADE.md) has the order of the steps.
 
 ### Lifecycle, Rollover, and Health
 
@@ -1049,15 +1136,21 @@ Once the package is installed it is served (by default) at:
 It provides three views:
 
 - **Overview** — totals, success rate, 4xx/5xx counts, average/p95 latency, a throughput chart, and breakdowns by
-  status class, direction and provider. Cards and the direction and provider rows open the logs for the same time
-  window.
-- **Logs** — a paginated, filterable table (application, execution type/name, provider, event type, direction, status
-  class, success, entity id, and a date range). Each row links to its detail view.
-- **Log detail** — application/execution source, full operational metadata, sanitized request/response headers, body
-  previews, body hashes, and error information for a single log document.
+  status class, direction and provider, and a "Top sources" card with up to 20 source names. Cards and the direction,
+  provider and source rows open the logs for the same time window.
+- **Logs** — a paginated, filterable table (application, execution type/name, exact source, source app, source runtime,
+  provider, event type, direction, status class, success, entity id, and a date range). The Source cell shows the source
+  name as a chip that filters the list by it. Each row links to its detail view.
+- **Log detail** — application/execution source, the source (a link to its logs), source app and source runtime, full
+  operational metadata, sanitized request/response headers, body previews, body hashes, and error information for a
+  single log document.
 
 When the store cannot be read, a page shows "Failed to query the audit log store. Check the application log for
 details." and the exception goes to the Laravel log.
+
+The list filters are also query-string parameters: `source`, `source_app` and `source_runtime` for the
+[event source](#event-source). Entries written before the source fields existed have no source: the list shows no chip
+for them and the detail page shows `—`.
 
 ### Access control
 

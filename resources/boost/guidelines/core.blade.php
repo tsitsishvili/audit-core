@@ -36,6 +36,9 @@ logs and activity logs are independent subsystems with separate configuration, q
   events. Activity entity and actor types are free string labels.
 - Give every application writing to shared aliases a stable, unique `APP_NAME`. Indexed `service.*` and `execution.*`
   fields are snapshotted before queue dispatch.
+- Set `ELASTIC_AUDIT_SOURCE_APP` per deployment (for example `api`); HTTP and activity entries carry it as `source.app`
+  and `source.name`. In a cron-invoked command, declare the runtime with
+  `Tsitsishvili\ElasticAudit\Support\SourceContext::useRuntime(SourceContext::RUNTIME_SCHEDULE)`, or it reads `cli`.
 - Raw SQL/query-builder writes bypass `ActivityLoggable`; call `ActivityLog::record(...)` explicitly with domain
   changes. Do not use `DB::listen()` as a substitute for an activity audit trail.
 - Logging dispatches queued jobs. Keep the configured queue worker running and use `Bus::fake()` when asserting job

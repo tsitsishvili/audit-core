@@ -234,8 +234,12 @@ Source: `activity`. Who changed which record, when, what changed and whether it 
 record, pass `entity_type` and `entity_id` with `order=asc`.
 
 Arguments, all optional: `entity_type`, `entity_id`, `action`, `actor_type`, `actor_id`, `service`, `execution_type`,
-`execution_name`, `trace_id`, `request_id`, `success` (boolean), `from`, `to`, `order` (`asc` or `desc`, newest first by default),
-`page`, `per_page`.
+`execution_name`, `source_name`, `source_app`, `source_runtime`, `trace_id`, `request_id`, `success` (boolean), `from`,
+`to`, `order` (`asc` or `desc`, newest first by default), `page`, `per_page`.
+
+Each result includes the [`source`](AUDIT_LOGS.md#event-source) object (`app`, `runtime`, `name`). `source_name` is the
+exact source, for example `api:queue`; the argument is not called `source` because `source` already names the log in
+[`get_event`](#get_event).
 
 ### `search_http_logs`
 
@@ -244,7 +248,10 @@ Bodies, headers and full URLs are not included.
 
 Arguments, all optional: `provider`, `event_type`, `direction` (`incoming` or `outgoing`), `status_class` (`2xx`,
 `4xx`, `5xx`), `entity_id`, `request_id`, `external_id`, `trace_id`, `service`, `execution_type`, `execution_name`,
-`success` (boolean), `timeout` (boolean, `true` for timed-out calls only), `from`, `to`, `page`, `per_page`.
+`source_name`, `source_app`, `source_runtime`, `success` (boolean), `timeout` (boolean, `true` for timed-out calls
+only), `from`, `to`, `page`, `per_page`.
+
+Each result includes the `source` object. The three source arguments work as in [`search_activity`](#search_activity).
 
 ### `summarize_activity`
 
@@ -254,8 +261,8 @@ Arguments, all optional: every filter of `search_activity`, `from` and `to` incl
 is no `order`, `page` or `per_page`.
 
 It returns `window` (`from`, `to`, `timezone`), `total`, `success`, `failed`, `actions` (the 20 most frequent, each
-with `action` and `count`), `distinct_actions` and `actor_types` (a count for each of the 10 most frequent). The
-server's own `elastic_audit.mcp.*` entries are never counted.
+with `action` and `count`), `distinct_actions`, `actor_types` (a count for each of the 10 most frequent) and `sources`
+(a count for each of up to 20 source names). The server's own `elastic_audit.mcp.*` entries are never counted.
 
 Without `from` and `to`, the window is the last 24 hours. With only `from`, it ends now. With only `to`, it starts 24
 hours before it. The answer always states the window it used.
@@ -276,9 +283,9 @@ Arguments, all optional: every filter of `search_http_logs`, `from` and `to` inc
 is no `page` or `per_page`.
 
 It returns `window` (`from`, `to`, `timezone`), `total`, `success`, `failed`, `timeouts`, `status_classes`,
-`directions`, `latency_ms` (`avg` and `p95`) and `providers`: the 20 with the most entries, each with `provider`,
-`count` and `latency_avg_ms`. With `success=false`, the providers are ranked by failed calls. Latencies are in
-milliseconds, rounded to one decimal place.
+`directions`, `latency_ms` (`avg` and `p95`), `providers`: the 20 with the most entries, each with `provider`,
+`count` and `latency_avg_ms`, and `sources` (a count for each of up to 20 source names). With `success=false`, the
+providers are ranked by failed calls. Latencies are in milliseconds, rounded to one decimal place.
 
 Without `from` and `to`, it covers the last 24 hours. The window and `timeline` work as in
 [`summarize_activity`](#summarize_activity). Each bucket has `start`, `count`, `status_classes`, `latency_avg_ms` and
@@ -292,6 +299,8 @@ driver reads the file of every day in the window (see
 ### `get_event`
 
 Sources: `activity`, `http`. One entry by its `event_id`, as returned by the search tools.
+
+The entry includes its `source` object (`app`, `runtime`, `name`); the `source` argument names the log to read.
 
 Arguments: `source` (`activity` or `http`, required), `event_id` (required). An entry that does not exist answers `found: false`; a source the person may not read is refused. For `http` it returns the entry's stored fields, including `http.url`, without the `request` and `response` blocks (headers and bodies) unless `include_http_bodies` is `true`. A field the package does not list, such as one a custom storage driver adds, is left out.
 
@@ -311,8 +320,9 @@ from whichever driver stores them.
 ### `list_filter_values`
 
 Sources: `activity`, `http`. The values that exist for the filters above (actions, actor types, entity types,
-providers, event types, services, execution types) for each log the person may read. No arguments. Assistants use it
-to avoid guessing names.
+providers, event types, services, execution types) for each log the person may read, with `source_names`,
+`source_apps` and `source_runtimes` for the three source arguments. No arguments. Assistants use it to avoid guessing
+names.
 
 ## Limits
 

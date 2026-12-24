@@ -11,6 +11,7 @@ final class HttpLogOverview
      * @param  array<string, int>  $directions  keys 'outgoing' / 'incoming'
      * @param  list<array{provider: string, count: int, latency_avg_ms: ?float}>  $providers  count desc, max 20
      * @param  list<HttpLogOverviewBucket>  $buckets
+     * @param  array<string, int>  $sources  source name => count, count desc, max 20
      */
     public function __construct(
         public readonly int $total,
@@ -22,6 +23,7 @@ final class HttpLogOverview
         public readonly ?float $latencyP95Ms,
         public readonly array $providers,
         public readonly array $buckets,
+        public readonly array $sources = [],
     ) {}
 
     public static function empty(): self

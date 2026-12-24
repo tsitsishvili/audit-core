@@ -1,4 +1,4 @@
-{{-- Trace ID as a link to the trace page. `compact` (list rows) renders a short "trace ↗" link, or nothing when it can't link. --}}
+{{-- Trace ID as a link to the trace page. `compact` (list rows) renders a short "trace ↗" link, or nothing when it can't link. `wrap` lets the full ID break inside a narrow column. --}}
 @php
     $traceId  = $traceId ?? null;
     $linkable = is_string($traceId)
@@ -8,7 +8,7 @@
 @endphp
 @if ($linkable)
     <a href="{{ route('elastic-audit-metrics.traces.show', $traceId, false) }}"
-       class="ea-focus rounded-xs font-mono text-indigo-600 hover:underline dark:text-indigo-400 {{ empty($compact) ? 'whitespace-nowrap' : '' }}" @if (! empty($compact)) title="{{ $traceId }}" @endif>{{ ! empty($compact) ? 'trace ↗' : $traceId }}</a>
+       class="ea-focus rounded-xs font-mono text-indigo-600 hover:underline dark:text-indigo-400 {{ empty($compact) && empty($wrap) ? 'whitespace-nowrap' : '' }}" @if (! empty($compact)) title="{{ $traceId }}" @endif>{{ ! empty($compact) ? 'trace ↗' : $traceId }}</a>
 @elseif (! empty($compact))
 @elseif ($traceId === null || $traceId === '')
     —

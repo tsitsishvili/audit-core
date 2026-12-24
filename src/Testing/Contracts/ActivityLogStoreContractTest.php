@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\ActivityLogData;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\AuditSource;
 use Tsitsishvili\ElasticAudit\Records\ActivityLogRecord;
 use Tsitsishvili\ElasticAudit\Storage\ActivityLogOverview;
 use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
@@ -120,6 +121,12 @@ abstract class ActivityLogStoreContractTest extends TestCase
             [],
         ];
 
+        yield 'source' => [['source' => 'billing:queue'], ['source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue')], []];
+
+        yield 'source_app' => [['source_app' => 'billing'], ['source' => LogDataFactory::source(sourceApp: 'billing')], []];
+
+        yield 'source_runtime' => [['source_runtime' => 'queue'], ['source' => LogDataFactory::source(sourceRuntime: 'queue')], []];
+
         yield 'success (false)' => [['success' => '0'], ['success' => false], []];
 
         yield 'success (true)' => [['success' => '1'], [], ['success' => false]];
@@ -182,7 +189,7 @@ abstract class ActivityLogStoreContractTest extends TestCase
 
         $filters = array_fill_keys([
             'action', 'actor_type', 'actor_id', 'entity_type', 'entity_id', 'request_id', 'trace_id', 'service',
-            'execution_type', 'execution_name', 'success', 'exclude_action_prefix', 'from', 'to', 'timezone',
+            'execution_type', 'execution_name', 'source', 'source_app', 'source_runtime', 'success', 'exclude_action_prefix', 'from', 'to', 'timezone',
         ], '');
 
         $this->assertSame(2, $this->store()->search($filters)['total']);
@@ -323,13 +330,17 @@ abstract class ActivityLogStoreContractTest extends TestCase
     {
         $this->writeAll(
             LogDataFactory::activity(),
-            LogDataFactory::activity(['action' => 'order.created']),
+            LogDataFactory::activity([
+                'action' => 'order.created',
+                'source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue'),
+            ]),
             LogDataFactory::activity([
                 'action'     => 'invoice.sent',
                 'actorType'  => 'system',
                 'entityType' => 'invoice',
                 'source'     => LogDataFactory::source(serviceName: 'billing-api', executionType: 'queue'),
             ]),
+            LogDataFactory::activity(['source' => $this->sourceless()]),
         );
 
         $options = $this->store()->filterOptions();
@@ -339,26 +350,15 @@ abstract class ActivityLogStoreContractTest extends TestCase
         $this->assertEqualsCanonicalizing(['order', 'invoice'], $options['entity_types']);
         $this->assertEqualsCanonicalizing(['orders-api', 'billing-api'], $options['services']);
         $this->assertEqualsCanonicalizing(['http', 'queue'], $options['executions']);
+        $this->assertEqualsCanonicalizing(['orders:http', 'billing:queue'], $options['source_names']);
+        $this->assertEqualsCanonicalizing(['orders', 'billing'], $options['source_apps']);
+        $this->assertEqualsCanonicalizing(['http', 'queue'], $options['source_runtimes']);
     }
 
     #[Group('overview')]
     public function test_overview_counts(): void
     {
-        $rows = [];
-
-        for ($i = 1; $i <= 10; $i++) {
-            $rows[] = LogDataFactory::activity([
-                'action' => match (true) {
-                    $i <= 5 => 'order.updated',
-                    $i <= 8 => 'order.created',
-                    default => 'user.login',
-                },
-                'actorType' => $i <= 6 ? 'user' : 'system',
-                'success'   => $i <= 7,
-            ]);
-        }
-
-        $this->writeAll(...$rows);
+        $this->writeAll(...$this->overviewRows());
 
         $overview = $this->store()->overview([]);
 
@@ -377,6 +377,23 @@ abstract class ActivityLogStoreContractTest extends TestCase
         $this->assertSame('2026-12-16T10:00:00.000+00:00', $overview->buckets[0]->start);
         $this->assertSame(7, $overview->buckets[0]->successCount);
         $this->assertSame(3, $overview->buckets[0]->failureCount);
+    }
+
+    #[Group('overview')]
+    public function test_overview_counts_the_sources(): void
+    {
+        $this->writeAll(...$this->rowsFromSeveralSources());
+
+        // assertSame: the largest count comes first, and the row written without a source has no entry.
+        $this->assertSame(['orders:http' => 10, 'billing:queue' => 1], $this->store()->overview([])->sources);
+    }
+
+    #[Group('overview')]
+    public function test_overview_counts_sources_only_within_the_filters(): void
+    {
+        $this->writeAll(...$this->rowsFromSeveralSources());
+
+        $this->assertSame(['billing:queue' => 1], $this->store()->overview(['source_app' => 'billing'])->sources);
     }
 
     #[Group('overview')]
@@ -539,6 +556,52 @@ abstract class ActivityLogStoreContractTest extends TestCase
     {
         $this->store()->writeMany($rows);
         $this->afterWrite();
+    }
+
+    /**
+     * One row from a second source and one written without a source, then the rows of the overview counts.
+     *
+     * @return list<ActivityLogData>
+     */
+    private function rowsFromSeveralSources(): array
+    {
+        return [
+            LogDataFactory::activity(['source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue')]),
+            LogDataFactory::activity(['source' => $this->sourceless()]),
+            ...$this->overviewRows(),
+        ];
+    }
+
+    /**
+     * Ten rows from the default source.
+     *
+     * @return list<ActivityLogData>
+     */
+    private function overviewRows(): array
+    {
+        $rows = [];
+
+        for ($i = 1; $i <= 10; $i++) {
+            $rows[] = LogDataFactory::activity([
+                'action' => match (true) {
+                    $i <= 5 => 'order.updated',
+                    $i <= 8 => 'order.created',
+                    default => 'user.login',
+                },
+                'actorType' => $i <= 6 ? 'user' : 'system',
+                'success'   => $i <= 7,
+            ]);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The default source without the three source properties.
+     */
+    private function sourceless(): AuditSource
+    {
+        return new AuditSource('orders-api', 'testing', LogDataFactory::source()->execution);
     }
 
     /**

@@ -79,6 +79,9 @@ needs.
 - Set a stable, unique `APP_NAME` in every application writing to shared aliases. Both subsystems snapshot indexed
   `service.*` and `execution.*` fields before queue dispatch. Do not replace them with activity metadata, which is not
   indexed.
+- Set `ELASTIC_AUDIT_SOURCE_APP` per deployment (for example `api`); HTTP and activity entries carry it as `source.app`
+  and `source.name`. In a cron-invoked command, declare the runtime with
+  `Tsitsishvili\ElasticAudit\Support\SourceContext::useRuntime(SourceContext::RUNTIME_SCHEDULE)`, or it reads `cli`.
 - `ActivityLoggable` records `$hidden` and encrypted-cast attributes as `[REDACTED]`, and records the stored row on
   `deleted` / `force_deleted`. Do not list a secret attribute in `$activityLogOnly`: that opts it back in.
 - Raw SQL and query-builder writes bypass `ActivityLoggable`. Call `ActivityLog::record(...)` explicitly with meaningful
@@ -277,8 +280,8 @@ Each storage driver documents its own setup in its repository:
 
 - [elastic-audit README](https://github.com/tsitsishvili/elastic-audit/blob/main/README.md) — the Elasticsearch driver:
   connection, commands, health checks and the metrics store. Its
-  [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md) covers upgrades from 6.x and
-  earlier.
+  [Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md) has the upgrade steps for each
+  release that needs them.
 - [audit-database README](https://github.com/tsitsishvili/audit-database/blob/main/README.md) — the database driver:
   connection, tables and migrations.
 - [audit-file README](https://github.com/tsitsishvili/audit-file/blob/main/README.md) — the file driver: the files,

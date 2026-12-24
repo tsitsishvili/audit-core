@@ -44,10 +44,13 @@ final class InMemoryHttpLogStore implements HttpLogStore
         string $sortDir = 'desc',
     ): array {
         $paths = [
-            'request_id' => 'request_id',
-            'trace_id'   => 'trace.id',
-            'event_id'   => 'event_id',
-            'provider'   => 'provider',
+            'request_id'     => 'request_id',
+            'trace_id'       => 'trace.id',
+            'event_id'       => 'event_id',
+            'provider'       => 'provider',
+            'source'         => 'source.name',
+            'source_app'     => 'source.app',
+            'source_runtime' => 'source.runtime',
         ];
 
         $hits = array_filter($this->records, function (array $record) use ($filters, $paths): bool {
@@ -88,11 +91,27 @@ final class InMemoryHttpLogStore implements HttpLogStore
 
     public function filterOptions(): array
     {
-        return ['providers' => [], 'event_types' => [], 'services' => [], 'executions' => []];
+        return [
+            'providers'       => [],
+            'event_types'     => [],
+            'services'        => [],
+            'executions'      => [],
+            'source_names'    => $this->distinct('source.name'),
+            'source_apps'     => $this->distinct('source.app'),
+            'source_runtimes' => $this->distinct('source.runtime'),
+        ];
     }
 
     public function prune(): int
     {
         return $this->pruneResult;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function distinct(string $path): array
+    {
+        return collect($this->records)->pluck($path)->whereNotNull()->unique()->values()->all();
     }
 }

@@ -15,6 +15,7 @@ use Tsitsishvili\ElasticAudit\Jobs\LogActivityJob;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditMcp;
 use Tsitsishvili\ElasticAudit\Mcp\ElasticAuditServer;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\AuditTool;
+use Tsitsishvili\ElasticAudit\Mcp\Tools\ListFilterValuesTool;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\SearchActivityTool;
 use Tsitsishvili\ElasticAudit\Mcp\Tools\SummarizeActivityTool;
 use Tsitsishvili\ElasticAudit\Storage\ActivityLogOverview;
@@ -22,6 +23,7 @@ use Tsitsishvili\ElasticAudit\Storage\ActivityLogOverviewBucket;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
 class SummarizeActivityToolTest extends TestCase
@@ -56,6 +58,7 @@ class SummarizeActivityToolTest extends TestCase
     {
         $this->assertSame([
             'entity_type', 'entity_id', 'action', 'actor_type', 'actor_id', 'service', 'execution_type', 'execution_name',
+            'source_name', 'source_app', 'source_runtime',
             'trace_id', 'request_id', 'success', 'from', 'to', 'order', 'page', 'per_page',
         ], array_keys(app(SearchActivityTool::class)->toArray()['inputSchema']['properties']));
     }
@@ -178,6 +181,7 @@ class SummarizeActivityToolTest extends TestCase
         $this->assertTrue($tool['annotations']['readOnlyHint']);
         $this->assertSame([
             'entity_type', 'entity_id', 'action', 'actor_type', 'actor_id', 'service', 'execution_type', 'execution_name',
+            'source_name', 'source_app', 'source_runtime',
             'trace_id', 'request_id', 'success', 'from', 'to', 'timeline',
         ], array_keys($tool['inputSchema']['properties']));
     }
@@ -188,6 +192,101 @@ class SummarizeActivityToolTest extends TestCase
 
         $this->assertStringContainsString('summarize_activity', $instructions);
         $this->assertStringContainsString('summarize_http_logs', $instructions);
+    }
+
+    public function test_the_source_arguments_reach_the_store(): void
+    {
+        $this->summarize(['source_name' => 'api:queue', 'source_app' => 'api', 'source_runtime' => 'queue'])->assertOk();
+
+        $filters = $this->activity->overviewCalls[0];
+
+        $this->assertSame('api:queue', $filters['source']);
+        $this->assertSame('api', $filters['source_app']);
+        $this->assertSame('queue', $filters['source_runtime']);
+        $this->assertArrayNotHasKey('source_name', $filters);
+    }
+
+    public function test_the_overview_names_the_top_sources(): void
+    {
+        $this->activity->overview = new ActivityLogOverview(
+            total: 3,
+            successCount: 3,
+            failureCount: 0,
+            actions: [],
+            distinctActions: 0,
+            actorTypes: [],
+            buckets: [],
+            sources: ['api:queue' => 3],
+        );
+
+        $this->summarize([])
+            ->assertOk()
+            ->assertStructuredContentPath('sources', ['api:queue' => 3]);
+    }
+
+    public function test_the_search_tool_filters_by_source_and_returns_it(): void
+    {
+        $this->activity->write(LogDataFactory::activity());
+        $this->activity->write(LogDataFactory::activity([
+            'source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue'),
+        ]));
+
+        $this->serverFor()->tool(SearchActivityTool::class, ['source_name' => 'billing:queue'])
+            ->assertOk()
+            ->assertStructuredContentPaths([
+                'total'            => 1,
+                'results.0.source' => ['app' => 'billing', 'runtime' => 'queue', 'name' => 'billing:queue'],
+            ]);
+    }
+
+    public function test_a_raw_source_argument_never_becomes_a_filter(): void
+    {
+        $this->activity->write(LogDataFactory::activity());
+        $this->activity->write(LogDataFactory::activity([
+            'source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue'),
+        ]));
+
+        $this->serverFor()->tool(SearchActivityTool::class, ['source' => 'billing:queue'])
+            ->assertOk()
+            ->assertStructuredContentPath('total', 2);
+
+        $this->summarize(['source' => 'billing:queue'])->assertOk();
+        $this->assertArrayNotHasKey('source', $this->activity->overviewCalls[0]);
+    }
+
+    public function test_a_source_name_over_200_characters_is_refused(): void
+    {
+        $arguments = ['source_name' => str_repeat('a', 201)];
+
+        $this->serverFor()->tool(SearchActivityTool::class, $arguments)->assertHasErrors(['source name']);
+        $this->summarize($arguments)->assertHasErrors(['source name']);
+
+        $this->assertSame([], $this->activity->overviewCalls);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_list_filter_values_names_the_sources_of_both_logs(): void
+    {
+        $http  = new InMemoryHttpLogStore;
+        $other = LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue');
+
+        $this->app->make(AuditStores::class)->extend(AuditStores::HTTP, 'seeded', fn () => $http);
+        config(['http_logs.driver' => 'seeded']);
+
+        $http->write(LogDataFactory::http());
+        $http->write(LogDataFactory::http(['source' => $other]));
+        $this->activity->write(LogDataFactory::activity());
+        $this->activity->write(LogDataFactory::activity(['source' => $other]));
+
+        $response = $this->serverFor()->tool(ListFilterValuesTool::class, [])->assertOk();
+
+        foreach (['activity', 'http'] as $log) {
+            $response->assertStructuredContentPaths([
+                "{$log}.source_names"    => ['orders:http', 'billing:queue'],
+                "{$log}.source_apps"     => ['orders', 'billing'],
+                "{$log}.source_runtimes" => ['http', 'queue'],
+            ]);
+        }
     }
 
     protected function getPackageProviders($app): array

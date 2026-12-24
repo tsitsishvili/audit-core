@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Illuminate\Support\Arr;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
@@ -36,7 +35,7 @@ final class SummarizeHttpLogsTool extends SummaryTool
 
     protected function storeFilters(array $arguments): array
     {
-        return Arr::only($arguments, SearchHttpLogsTool::FILTERS);
+        return SearchHttpLogsTool::storeFilters($arguments);
     }
 
     protected function summarise(array $filters): array
@@ -56,6 +55,7 @@ final class SummarizeHttpLogsTool extends SummaryTool
                 'count'          => $row['count'],
                 'latency_avg_ms' => self::ms($row['latency_avg_ms']),
             ], $overview->providers),
+            'sources' => $overview->sources,
         ];
 
         $buckets = array_map(fn (HttpLogOverviewBucket $bucket): array => [

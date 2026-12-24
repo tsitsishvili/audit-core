@@ -55,7 +55,7 @@ class ActivityLogDataTest extends TestCase
         $this->assertNotEmpty($data->timestamp);
         $this->assertSame('app', $data->source->serviceName);
         $this->assertSame('unknown', $data->source->execution->type);
-        $this->assertSame(4, ActivityLogData::SCHEMA_VERSION);
+        $this->assertSame(5, ActivityLogData::SCHEMA_VERSION);
     }
 
     public function test_make_parses_traceparent_from_context(): void

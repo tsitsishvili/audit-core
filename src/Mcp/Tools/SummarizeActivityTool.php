@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Mcp\Tools;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Illuminate\Support\Arr;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ActivityLogStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
@@ -36,7 +35,7 @@ final class SummarizeActivityTool extends SummaryTool
 
     protected function storeFilters(array $arguments): array
     {
-        return ['exclude_action_prefix' => self::EXCLUDED_ACTION_PREFIX] + Arr::only($arguments, SearchActivityTool::FILTERS);
+        return ['exclude_action_prefix' => self::EXCLUDED_ACTION_PREFIX] + SearchActivityTool::storeFilters($arguments);
     }
 
     protected function summarise(array $filters): array
@@ -53,6 +52,7 @@ final class SummarizeActivityTool extends SummaryTool
             ], $overview->actions),
             'distinct_actions' => $overview->distinctActions,
             'actor_types'      => $overview->actorTypes,
+            'sources'          => $overview->sources,
         ];
 
         $buckets = array_map(fn (ActivityLogOverviewBucket $bucket): array => [

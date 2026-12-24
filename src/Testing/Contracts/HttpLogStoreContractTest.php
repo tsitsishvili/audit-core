@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\HttpLogStore;
+use Tsitsishvili\ElasticAudit\DataTransferObjects\AuditSource;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
 use Tsitsishvili\ElasticAudit\Enums\HttpDirection;
@@ -130,6 +131,12 @@ abstract class HttpLogStoreContractTest extends TestCase
             [],
         ];
 
+        yield 'source' => [['source' => 'billing:queue'], ['source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue')], []];
+
+        yield 'source_app' => [['source_app' => 'billing'], ['source' => LogDataFactory::source(sourceApp: 'billing')], []];
+
+        yield 'source_runtime' => [['source_runtime' => 'queue'], ['source' => LogDataFactory::source(sourceRuntime: 'queue')], []];
+
         yield 'success (false)' => [['success' => 'false'], ['success' => false], []];
 
         yield 'success (true)' => [['success' => 'true'], [], ['success' => false]];
@@ -203,7 +210,7 @@ abstract class HttpLogStoreContractTest extends TestCase
 
         $filters = array_fill_keys([
             'provider', 'event_type', 'direction', 'status_class', 'entity_id', 'request_id', 'external_id',
-            'trace_id', 'service', 'execution_type', 'execution_name', 'success', 'timeout', 'from', 'to', 'timezone',
+            'trace_id', 'service', 'execution_type', 'execution_name', 'source', 'source_app', 'source_runtime', 'success', 'timeout', 'from', 'to', 'timezone',
         ], '');
 
         $this->assertSame(2, $this->store()->search($filters)['total']);
@@ -329,12 +336,16 @@ abstract class HttpLogStoreContractTest extends TestCase
     {
         $this->writeAll(
             LogDataFactory::http(),
-            LogDataFactory::http(['eventType' => TestEventType::DeliveryStatusCallback]),
+            LogDataFactory::http([
+                'eventType' => TestEventType::DeliveryStatusCallback,
+                'source'    => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue'),
+            ]),
             LogDataFactory::http([
                 'provider'  => TestProvider::Payment,
                 'eventType' => TestEventType::PaymentCallback,
                 'source'    => LogDataFactory::source(serviceName: 'billing-api', executionType: 'queue'),
             ]),
+            LogDataFactory::http(['source' => $this->sourceless()]),
         );
 
         $options = $this->store()->filterOptions();
@@ -346,28 +357,15 @@ abstract class HttpLogStoreContractTest extends TestCase
         );
         $this->assertEqualsCanonicalizing(['orders-api', 'billing-api'], $options['services']);
         $this->assertEqualsCanonicalizing(['http', 'queue'], $options['executions']);
+        $this->assertEqualsCanonicalizing(['orders:http', 'billing:queue'], $options['source_names']);
+        $this->assertEqualsCanonicalizing(['orders', 'billing'], $options['source_apps']);
+        $this->assertEqualsCanonicalizing(['http', 'queue'], $options['source_runtimes']);
     }
 
     #[Group('overview')]
     public function test_overview_counts(): void
     {
-        $rows = [];
-
-        for ($i = 1; $i <= 10; $i++) {
-            $failed = $i > 7;
-
-            $rows[] = LogDataFactory::http([
-                'provider'        => $i <= 6 ? TestProvider::Delivery : TestProvider::Payment,
-                'direction'       => $i <= 8 ? HttpDirection::Outgoing : HttpDirection::Incoming,
-                'httpStatusCode'  => $failed ? 502 : 200,
-                'httpStatusClass' => $failed ? '5xx' : '2xx',
-                'success'         => ! $failed,
-                'timedOut'        => $i >= 9,
-                'latencyMs'       => $i * 10,
-            ]);
-        }
-
-        $this->writeAll(...$rows);
+        $this->writeAll(...$this->overviewRows());
 
         $overview = $this->store()->overview([]);
 
@@ -399,6 +397,23 @@ abstract class HttpLogStoreContractTest extends TestCase
             $bucket->latencyP95Ms === null || ($bucket->latencyP95Ms >= 95.0 && $bucket->latencyP95Ms <= 100.0),
             'Per-bucket p95 must be null or between 95.0 and 100.0, got '.var_export($bucket->latencyP95Ms, true),
         );
+    }
+
+    #[Group('overview')]
+    public function test_overview_counts_the_sources(): void
+    {
+        $this->writeAll(...$this->rowsFromSeveralSources());
+
+        // assertSame: the largest count comes first, and the row written without a source has no entry.
+        $this->assertSame(['orders:http' => 10, 'billing:queue' => 1], $this->store()->overview([])->sources);
+    }
+
+    #[Group('overview')]
+    public function test_overview_counts_sources_only_within_the_filters(): void
+    {
+        $this->writeAll(...$this->rowsFromSeveralSources());
+
+        $this->assertSame(['billing:queue' => 1], $this->store()->overview(['source_app' => 'billing'])->sources);
     }
 
     #[Group('overview')]
@@ -593,6 +608,54 @@ abstract class HttpLogStoreContractTest extends TestCase
     {
         $this->store()->writeMany($rows);
         $this->afterWrite();
+    }
+
+    /**
+     * One row from a second source and one written without a source, then the rows of the overview counts.
+     *
+     * @return list<HttpLogData>
+     */
+    private function rowsFromSeveralSources(): array
+    {
+        return [
+            LogDataFactory::http(['source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue')]),
+            LogDataFactory::http(['source' => $this->sourceless()]),
+            ...$this->overviewRows(),
+        ];
+    }
+
+    /**
+     * Ten rows from the default source.
+     *
+     * @return list<HttpLogData>
+     */
+    private function overviewRows(): array
+    {
+        $rows = [];
+
+        for ($i = 1; $i <= 10; $i++) {
+            $failed = $i > 7;
+
+            $rows[] = LogDataFactory::http([
+                'provider'        => $i <= 6 ? TestProvider::Delivery : TestProvider::Payment,
+                'direction'       => $i <= 8 ? HttpDirection::Outgoing : HttpDirection::Incoming,
+                'httpStatusCode'  => $failed ? 502 : 200,
+                'httpStatusClass' => $failed ? '5xx' : '2xx',
+                'success'         => ! $failed,
+                'timedOut'        => $i >= 9,
+                'latencyMs'       => $i * 10,
+            ]);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The default source without the three source properties.
+     */
+    private function sourceless(): AuditSource
+    {
+        return new AuditSource('orders-api', 'testing', LogDataFactory::source()->execution);
     }
 
     /**

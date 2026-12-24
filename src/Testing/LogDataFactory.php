@@ -151,11 +151,16 @@ final class LogDataFactory
         string $serviceName = 'orders-api',
         string $executionType = 'http',
         string $executionName = 'orders.store',
+        ?string $sourceApp = 'orders',
+        string $sourceRuntime = 'http',
     ): AuditSource {
         return new AuditSource(
             serviceName: $serviceName,
             serviceEnvironment: 'testing',
             execution: new ExecutionOrigin($executionType, $executionName, 'App\\Http\\Controllers\\OrderController@store'),
+            sourceApp: $sourceApp,
+            sourceRuntime: $sourceRuntime,
+            sourceName: $sourceApp === null ? $sourceRuntime : "{$sourceApp}:{$sourceRuntime}",
         );
     }
 }

@@ -18,6 +18,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `test_overview_counts_only_what_the_filters_keep` and `test_overview_counts_only_what_the_window_holds`, which a
   custom store that extends them now runs. `InMemoryHttpLogStore` and `InMemoryActivityLogStore` record the filters of
   each `overview()` call in `$overviewCalls`.
+- HTTP and activity log entries carry `source.app`, `source.runtime` (`http`, `queue`, `schedule` or `cli`) and
+  `source.name` (`{app}:{runtime}`, or the runtime alone), next to `service` and `execution`, which are unchanged. See
+  [Event Source](AUDIT_LOGS.md#event-source).
+- The `elastic_audit.source_app` setting (`ELASTIC_AUDIT_SOURCE_APP`, else `LOG_SOURCE_APP`) names the application, in a
+  new `config/elastic_audit.php` published with `--tag=elastic-audit` or `--tag=elastic-audit-config`.
+- `SourceContext::useRuntime()` and `SourceContext::asRuntime()` declare the runtime where detection cannot read it,
+  such as a command that cron invokes.
+- Both dashboards filter by exact source, source app and source runtime, show the source on the lists and detail pages,
+  and break the overviews down by it: "Top sources" for HTTP, "By source" for activity.
+- The MCP search and summary tools take `source_name`, `source_app` and `source_runtime`. Search results and `get_event`
+  include `source`, the summaries return `sources`, and `list_filter_values` returns `source_names`, `source_apps` and
+  `source_runtimes`.
+- `elastic-audit:health` reports the source app, or says that none is set.
+- Storage contract: stores accept the filter keys `source`, `source_app` and `source_runtime`, `filterOptions()` also
+  returns `source_names` (up to 200), `source_apps` (50) and `source_runtimes` (10), and `HttpLogOverview` and
+  `ActivityLogOverview` take a last argument `sources` (default `[]`). A custom store written for the previous contract
+  keeps working: when its `filterOptions()` has no `source_names`, the lists leave out the three source filters and show
+  the source as plain text, and the overviews say "No source data yet." The detail pages still link the source, and the
+  MCP source arguments narrow nothing on such a store. It should add all of these.
+- Test kit: the contract tests gained `test_overview_counts_the_sources`,
+  `test_overview_counts_sources_only_within_the_filters`, three source cases of `test_each_filter_narrows_the_results`
+  and assertions in `test_filter_options_list_distinct_values`, which a custom store that extends them now runs. The
+  in-memory stores filter by the source keys and list their values, and `LogDataFactory::source()` takes `sourceApp` and
+  `sourceRuntime`.
+
+### Changed
+
+- The activity list has an entity type filter, and its actor and entity cells link to the list filtered by that value,
+  so an entity's cell opens its history. The action is a link to the detail page, which makes the page reachable from
+  the keyboard.
+- The activity detail page leads with the entity, the action and who did it. Its details link the actor, entity,
+  application, execution name and request ID to the matching activity, and show the event ID. The change table marks
+  the old and new values, counts the changed fields, and says when an event recorded no previous value.
+- The activity overview's fourth card shows the top action and its count and opens that action's events; the number of
+  distinct actions moved to the "Top actions" heading. Breakdown rows show each value's share of the events.
+- Breakdown links on the HTTP and activity overviews keep the overview's time window, like the stat cards. They opened
+  the unfiltered list before. Applications that published the views with `--tag=elastic-audit-views` keep the previous
+  pages until they publish them again.
+- HTTP log documents are schema version 6 and activity documents version 5 (they were 5 and 4).
+- Composer: this release conflicts with `tsitsishvili/elastic-audit` below 7.1, `tsitsishvili/audit-database` below 1.3
+  and `tsitsishvili/audit-file` below 1.2.
+- **Upgrade in this order.**
+  1. Run the storage driver's upgrade step first. Elasticsearch: `php artisan http-logs:create-index` and
+     `php artisan activity-logs:create-index`, then `php artisan elastic-audit:health`
+     ([Upgrade Guide](https://github.com/tsitsishvili/elastic-audit/blob/main/UPGRADE.md)). Database: re-run
+     `php artisan elastic-audit:install`, then `php artisan migrate` and `php artisan elastic-audit:health`
+     ([audit-database README](https://github.com/tsitsishvili/audit-database#readme)). Files: nothing
+     ([audit-file README](https://github.com/tsitsishvili/audit-file#readme)).
+  2. Move queue workers to the new code with or before the web processes. No Elastic Audit job queued by 1.4 (HTTP log,
+     activity, metrics or profile) can be read by a 1.3 worker: it lands in `failed_jobs`, and `queue:retry` recovers it
+     once the worker is updated. This covers the workers of every queue these settings name: `http_logs.queue`
+     (`HTTP_LOGS_QUEUE`), `activity_logs.queue` (`ACTIVITY_LOGS_QUEUE`), `elastic_audit_metrics.queue`
+     (`ELASTIC_AUDIT_METRICS_QUEUE`) and `elastic_audit_metrics.profiles.queue` (`ELASTIC_AUDIT_PROFILES_QUEUE`).
+  3. Set `ELASTIC_AUDIT_SOURCE_APP` per deployment and rebuild the config cache.
+  4. An application that published the dashboard views publishes them again.
 
 ## [1.3.0] - 2026-12-24
 

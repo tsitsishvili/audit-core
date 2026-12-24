@@ -10,7 +10,7 @@ use Tsitsishvili\ElasticAudit\Support\TraceContext;
 
 final readonly class ActivityLogData
 {
-    public const SCHEMA_VERSION = 4;
+    public const SCHEMA_VERSION = 5;
 
     public function __construct(
         public string $eventId,

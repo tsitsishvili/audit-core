@@ -25,6 +25,7 @@ use Tsitsishvili\ElasticAudit\Storage\HttpLogOverview;
 use Tsitsishvili\ElasticAudit\Storage\HttpLogOverviewBucket;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
+use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
 class SummarizeHttpLogsToolTest extends TestCase
@@ -59,7 +60,8 @@ class SummarizeHttpLogsToolTest extends TestCase
     {
         $this->assertSame([
             'provider', 'event_type', 'direction', 'status_class', 'entity_id', 'request_id', 'external_id', 'trace_id',
-            'service', 'execution_type', 'execution_name', 'success', 'timeout', 'from', 'to', 'page', 'per_page',
+            'service', 'execution_type', 'execution_name',
+            'source_name', 'source_app', 'source_runtime', 'success', 'timeout', 'from', 'to', 'page', 'per_page',
         ], array_keys(app(SearchHttpLogsTool::class)->toArray()['inputSchema']['properties']));
     }
 
@@ -226,8 +228,82 @@ class SummarizeHttpLogsToolTest extends TestCase
         $this->assertTrue($tool['annotations']['readOnlyHint']);
         $this->assertSame([
             'provider', 'event_type', 'direction', 'status_class', 'entity_id', 'request_id', 'external_id', 'trace_id',
-            'service', 'execution_type', 'execution_name', 'success', 'timeout', 'from', 'to', 'timeline',
+            'service', 'execution_type', 'execution_name',
+            'source_name', 'source_app', 'source_runtime', 'success', 'timeout', 'from', 'to', 'timeline',
         ], array_keys($tool['inputSchema']['properties']));
+    }
+
+    public function test_the_source_arguments_reach_the_store(): void
+    {
+        $this->summarize(['source_name' => 'api:queue', 'source_app' => 'api', 'source_runtime' => 'queue'])->assertOk();
+
+        $filters = $this->http->overviewCalls[0];
+
+        $this->assertSame('api:queue', $filters['source']);
+        $this->assertSame('api', $filters['source_app']);
+        $this->assertSame('queue', $filters['source_runtime']);
+        $this->assertArrayNotHasKey('source_name', $filters);
+    }
+
+    public function test_the_overview_names_the_top_sources(): void
+    {
+        $this->http->overview = new HttpLogOverview(
+            total: 3,
+            statusClasses: ['2xx' => 3],
+            successCount: 3,
+            timeoutCount: 0,
+            directions: ['outgoing' => 3],
+            latencyAvgMs: null,
+            latencyP95Ms: null,
+            providers: [],
+            buckets: [],
+            sources: ['api:queue' => 3],
+        );
+
+        $this->summarize([])
+            ->assertOk()
+            ->assertStructuredContentPath('sources', ['api:queue' => 3]);
+    }
+
+    public function test_the_search_tool_filters_by_source_and_returns_it(): void
+    {
+        $this->http->write(LogDataFactory::http());
+        $this->http->write(LogDataFactory::http([
+            'source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue'),
+        ]));
+
+        $this->serverFor()->tool(SearchHttpLogsTool::class, ['source_name' => 'billing:queue'])
+            ->assertOk()
+            ->assertStructuredContentPaths([
+                'total'            => 1,
+                'results.0.source' => ['app' => 'billing', 'runtime' => 'queue', 'name' => 'billing:queue'],
+            ]);
+    }
+
+    public function test_a_raw_source_argument_never_becomes_a_filter(): void
+    {
+        $this->http->write(LogDataFactory::http());
+        $this->http->write(LogDataFactory::http([
+            'source' => LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue'),
+        ]));
+
+        $this->serverFor()->tool(SearchHttpLogsTool::class, ['source' => 'billing:queue'])
+            ->assertOk()
+            ->assertStructuredContentPath('total', 2);
+
+        $this->summarize(['source' => 'billing:queue'])->assertOk();
+        $this->assertArrayNotHasKey('source', $this->http->overviewCalls[0]);
+    }
+
+    public function test_a_source_name_over_200_characters_is_refused(): void
+    {
+        $arguments = ['source_name' => str_repeat('a', 201)];
+
+        $this->serverFor()->tool(SearchHttpLogsTool::class, $arguments)->assertHasErrors(['source name']);
+        $this->summarize($arguments)->assertHasErrors(['source name']);
+
+        $this->assertSame([], $this->http->overviewCalls);
+        Queue::assertNothingPushed();
     }
 
     protected function getPackageProviders($app): array

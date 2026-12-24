@@ -12,8 +12,10 @@
 
     $topActions = collect($overview->actions)->take(10);
     $topActors  = collect($overview->actorTypes);
+    $topAction  = $topActions->first();
     $actionMax  = (int) ($topActions->max('count') ?: 1);
     $actorMax   = (int) ($topActors->max() ?: 1);
+    $sourceMax  = (int) (collect($overview->sources)->max() ?: 1);
 
     // Time series feeding the "Activity over time" chart (success vs failed per bucket).
     $timeBuckets = $overview->buckets;
@@ -41,8 +43,13 @@
         ['label' => 'Total events', 'value' => number_format($total), 'sub' => $rangeSub, 'accent' => 'text-slate-900 dark:text-slate-100', 'link' => $logsLink()],
         ['label' => 'Success rate', 'value' => $successRate . '%', 'sub' => number_format($successCount) . ' ok', 'accent' => 'text-emerald-600', 'link' => $logsLink(['success' => 'true'])],
         ['label' => 'Failed', 'value' => number_format($failureCount), 'sub' => $failureRate . '% of events', 'accent' => 'text-red-600', 'link' => $logsLink(['success' => 'false'])],
-        ['label' => 'Top actions', 'value' => number_format($overview->distinctActions), 'sub' => 'distinct actions', 'accent' => 'text-indigo-600', 'link' => $logsLink()],
+        $topAction
+            ? ['label' => 'Top action', 'value' => number_format($topAction['count']), 'sub' => \Illuminate\Support\Str::limit($topAction['action'], 32), 'accent' => 'text-indigo-600', 'link' => $logsLink(['action' => $topAction['action']])]
+            : ['label' => 'Top action', 'value' => '—', 'sub' => 'no events', 'accent' => 'text-indigo-600', 'link' => $logsLink()],
     ];
+
+    // A row's share of every event in the window, not of the rows listed.
+    $share = fn (int $count): int => $total > 0 ? (int) round($count / $total * 100) : 0;
 @endphp
 
 <div class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -110,16 +117,21 @@
 <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
     {{-- Top Actions --}}
     <div class="ea-panel rounded-lg border p-4">
-        <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Top actions</h2>
+        <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Top actions
+            @if ($overview->distinctActions > 0)
+                <span class="text-xs font-normal text-slate-400">{{ number_format($overview->distinctActions) }} distinct</span>
+            @endif
+        </h2>
         <div class="mt-4 space-y-3">
         @forelse($topActions as $bucket)
             <div>
                 <div class="mb-1 flex items-center justify-between gap-3 text-xs">
-                    <a href="{{ route('activity-logs.logs.index', ['action' => $bucket['action']]) }}"
+                    <a href="{{ $logsLink(['action' => $bucket['action']]) }}"
                        class="min-w-0 truncate font-mono text-indigo-600 hover:underline dark:text-indigo-400">
                         {{ $bucket['action'] }}
                     </a>
-                    <span class="font-medium text-slate-500 dark:text-slate-400">{{ number_format($bucket['count']) }}</span>
+                    <span class="shrink-0 text-slate-400 dark:text-slate-500">{{ number_format($bucket['count']) }} · {{ $share($bucket['count']) }}%</span>
                 </div>
                 <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
                     <div class="h-full rounded-full bg-indigo-500" style="width: {{ round($bucket['count'] / $actionMax * 100, 1) }}%"></div>
@@ -138,11 +150,11 @@
         @forelse($topActors as $actorType => $count)
             <div>
                 <div class="mb-1 flex items-center justify-between text-xs">
-                    <a href="{{ route('activity-logs.logs.index', ['actor_type' => $actorType]) }}"
+                    <a href="{{ $logsLink(['actor_type' => $actorType]) }}"
                        class="text-indigo-600 hover:underline dark:text-indigo-400">
                         {{ $actorType }}
                     </a>
-                    <span class="font-medium text-slate-500 dark:text-slate-400">{{ number_format($count) }}</span>
+                    <span class="shrink-0 text-slate-400 dark:text-slate-500">{{ number_format($count) }} · {{ $share($count) }}%</span>
                 </div>
                 <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
                     <div class="h-full rounded-full bg-violet-500" style="width: {{ round($count / $actorMax * 100, 1) }}%"></div>
@@ -150,6 +162,29 @@
             </div>
         @empty
             <p class="text-sm text-slate-400">No data yet.</p>
+        @endforelse
+        </div>
+    </div>
+
+    {{-- Sources --}}
+    <div class="ea-panel rounded-lg border p-4">
+        <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">By source</h2>
+        <div class="mt-4 space-y-3">
+        @forelse($overview->sources as $source => $count)
+            <div>
+                <div class="mb-1 flex items-center justify-between text-xs">
+                    <a href="{{ $logsLink(['source' => $source]) }}"
+                       class="text-indigo-600 hover:underline dark:text-indigo-400">
+                        {{ $source }}
+                    </a>
+                    <span class="shrink-0 text-slate-400 dark:text-slate-500">{{ number_format($count) }} · {{ $share($count) }}%</span>
+                </div>
+                <div class="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+                    <div class="h-full rounded-full bg-violet-500" style="width: {{ round($count / $sourceMax * 100, 1) }}%"></div>
+                </div>
+            </div>
+        @empty
+            <p class="text-sm text-slate-400">No source data yet.</p>
         @endforelse
         </div>
     </div>

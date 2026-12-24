@@ -394,11 +394,41 @@ abstract class ActivityLogStoreContractTest extends TestCase
         $this->assertSame([['action' => 'order.updated', 'count' => 2]], $visible->actions);
         $this->assertSame(1, $visible->distinctActions);
         $this->assertEquals(['user' => 2], $visible->actorTypes);
+        $this->assertSame(['2026-12-16T10:00:00.000+00:00' => [1, 1]], $this->bucketCounts($visible));
 
         $failed = $this->store()->overview(['success' => false]);
 
         $this->assertSame(1, $failed->total);
         $this->assertSame(1, $failed->failureCount);
+        $this->assertSame(['2026-12-16T10:00:00.000+00:00' => [0, 1]], $this->bucketCounts($failed));
+    }
+
+    #[Group('overview')]
+    public function test_overview_counts_only_what_the_window_holds(): void
+    {
+        $this->writeAll(
+            LogDataFactory::activity(['timestamp' => '2026-12-16T07:59:59.999Z']),
+            LogDataFactory::activity(['timestamp' => '2026-12-16T10:00:00.000Z']),
+            LogDataFactory::activity(['timestamp' => '2026-12-16T12:00:00.000Z']),
+        );
+
+        $overview = $this->store()->overview([
+            'from'     => '2026-12-16T12:00:00.000+04:00',
+            'to'       => '2026-12-16T15:59:59.999+04:00',
+            'timezone' => 'Asia/Tbilisi',
+            'interval' => '1h',
+        ]);
+
+        $this->assertSame(1, $overview->total);
+        $this->assertSame(1, $overview->successCount);
+        $this->assertSame(0, $overview->failureCount);
+        $this->assertSame([['action' => 'order.updated', 'count' => 1]], $overview->actions);
+        $this->assertSame([
+            '2026-12-16T12:00:00.000+04:00' => [0, 0],
+            '2026-12-16T13:00:00.000+04:00' => [0, 0],
+            '2026-12-16T14:00:00.000+04:00' => [1, 0],
+            '2026-12-16T15:00:00.000+04:00' => [0, 0],
+        ], $this->bucketCounts($overview));
     }
 
     #[Group('overview')]

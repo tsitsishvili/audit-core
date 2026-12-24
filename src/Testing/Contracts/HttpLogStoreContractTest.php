@@ -406,7 +406,7 @@ abstract class HttpLogStoreContractTest extends TestCase
     {
         $this->writeAll(
             LogDataFactory::http(['provider' => TestProvider::Payment]),
-            LogDataFactory::http(['provider' => TestProvider::Payment, 'httpStatusCode' => 502, 'httpStatusClass' => '5xx', 'success' => false]),
+            LogDataFactory::http(['provider' => TestProvider::Payment, 'httpStatusCode' => 502, 'httpStatusClass' => '5xx', 'success' => false, 'latencyMs' => 300]),
             LogDataFactory::http(),
         );
 
@@ -415,6 +415,8 @@ abstract class HttpLogStoreContractTest extends TestCase
         $this->assertSame(2, $payment->total);
         $this->assertSame(1, $payment->successCount);
         $this->assertSame(['payment'], array_column($payment->providers, 'provider'));
+        $this->assertEqualsWithDelta(210.0, $payment->latencyAvgMs, 0.001);
+        $this->assertSame(['2026-12-16T10:00:00.000+00:00' => 2], $this->bucketCounts($payment));
 
         $failed = $this->store()->overview(['success' => false]);
 
@@ -422,6 +424,36 @@ abstract class HttpLogStoreContractTest extends TestCase
         $this->assertSame(0, $failed->successCount);
         $this->assertEquals(['5xx' => 1], $failed->statusClasses);
         $this->assertSame([1], array_column($failed->providers, 'count'));
+        $this->assertEqualsWithDelta(300.0, $failed->latencyAvgMs, 0.001);
+        $this->assertEqualsWithDelta(300.0, $failed->latencyP95Ms, 0.001);
+        $this->assertSame(['2026-12-16T10:00:00.000+00:00' => 1], $this->bucketCounts($failed));
+    }
+
+    #[Group('overview')]
+    public function test_overview_counts_only_what_the_window_holds(): void
+    {
+        $this->writeAll(
+            LogDataFactory::http(['timestamp' => '2026-12-16T07:59:59.999Z']),
+            LogDataFactory::http(['timestamp' => '2026-12-16T10:00:00.000Z']),
+            LogDataFactory::http(['timestamp' => '2026-12-16T12:00:00.000Z']),
+        );
+
+        $overview = $this->store()->overview([
+            'from'     => '2026-12-16T12:00:00.000+04:00',
+            'to'       => '2026-12-16T15:59:59.999+04:00',
+            'timezone' => 'Asia/Tbilisi',
+            'interval' => '1h',
+        ]);
+
+        $this->assertSame(1, $overview->total);
+        $this->assertSame(1, $overview->successCount);
+        $this->assertSame([1], array_column($overview->providers, 'count'));
+        $this->assertSame([
+            '2026-12-16T12:00:00.000+04:00' => 0,
+            '2026-12-16T13:00:00.000+04:00' => 0,
+            '2026-12-16T14:00:00.000+04:00' => 1,
+            '2026-12-16T15:00:00.000+04:00' => 0,
+        ], $this->bucketCounts($overview));
     }
 
     #[Group('overview')]

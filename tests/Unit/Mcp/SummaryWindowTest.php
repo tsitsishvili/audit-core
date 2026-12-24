@@ -64,8 +64,10 @@ class SummaryWindowTest extends TestCase
     {
         $refusals = $this->window('2026-12-25T00:00:00.000+04:00', null)->refusals(false);
 
-        $this->assertSame(['from'], array_keys($refusals));
-        $this->assertStringContainsString('starts after it ends', $refusals['from']);
+        $this->assertSame(
+            ['from' => 'The window starts after it ends: from 2026-12-25T00:00:00.000+04:00 is after to 2026-12-24T12:00:00.000+04:00. Without a to, the window ends now.'],
+            $refusals,
+        );
     }
 
     public function test_a_window_over_3660_days_is_refused(): void

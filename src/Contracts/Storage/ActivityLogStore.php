@@ -17,7 +17,7 @@ interface ActivityLogStore
     public function writeMany(iterable $items): void;
 
     /**
-     * @param  array<string, mixed>  $filters
+     * @param  array<string, mixed>  $filters  `source`, `source_app` and `source_runtime` match exactly; empty is ignored
      * @return array{hits: list<array<string, mixed>>, total: int}
      */
     public function search(
@@ -34,12 +34,12 @@ interface ActivityLogStore
     public function find(string $eventId): ?array;
 
     /**
-     * @param  array<string, mixed>  $filters
+     * @param  array<string, mixed>  $filters  `source`, `source_app` and `source_runtime` match exactly; empty is ignored
      */
     public function overview(array $filters): ActivityLogOverview;
 
     /**
-     * @return array{actions: list<string>, actor_types: list<string>, entity_types: list<string>, services: list<string>, executions: list<string>}
+     * @return array{actions: list<string>, actor_types: list<string>, entity_types: list<string>, services: list<string>, executions: list<string>, source_names: list<string>, source_apps: list<string>, source_runtimes: list<string>}
      */
     public function filterOptions(): array;
 

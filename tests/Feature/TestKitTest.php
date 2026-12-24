@@ -12,6 +12,7 @@ use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\Contracts\HttpLogStoreContractTest;
 use Tsitsishvili\ElasticAudit\Testing\FakeComposerRequire;
 use Tsitsishvili\ElasticAudit\Testing\FakeSecondRun;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
 use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
@@ -31,6 +32,29 @@ final class TestKitTest extends TestCase
 
         $this->assertNotNull($found);
         $this->assertSame($data->eventId, $found['event_id']);
+    }
+
+    public function test_the_in_memory_stores_filter_and_list_by_source(): void
+    {
+        $billing = LogDataFactory::source(sourceApp: 'billing', sourceRuntime: 'queue');
+
+        $http = new InMemoryHttpLogStore;
+        $http->writeMany([LogDataFactory::http(), LogDataFactory::http(['source' => $billing])]);
+
+        $activity = new InMemoryActivityLogStore;
+        $activity->writeMany([LogDataFactory::activity(), LogDataFactory::activity(['source' => $billing])]);
+
+        foreach ([$http, $activity] as $store) {
+            $this->assertSame(1, $store->search(['source' => 'billing:queue'])['total']);
+            $this->assertSame(1, $store->search(['source_app' => 'billing'])['total']);
+            $this->assertSame(1, $store->search(['source_runtime' => 'queue'])['total']);
+
+            $options = $store->filterOptions();
+
+            $this->assertEqualsCanonicalizing(['orders:http', 'billing:queue'], $options['source_names']);
+            $this->assertEqualsCanonicalizing(['orders', 'billing'], $options['source_apps']);
+            $this->assertEqualsCanonicalizing(['http', 'queue'], $options['source_runtimes']);
+        }
     }
 
     public function test_the_kit_contract_tests_are_abstract(): void

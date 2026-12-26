@@ -3,6 +3,13 @@
 [![Tests](https://github.com/tsitsishvili/audit-core/actions/workflows/tests.yml/badge.svg)](https://github.com/tsitsishvili/audit-core/actions/workflows/tests.yml)
 [![Latest version](https://img.shields.io/packagist/v/tsitsishvili/audit-core)](https://packagist.org/packages/tsitsishvili/audit-core)
 [![License](https://img.shields.io/packagist/l/tsitsishvili/audit-core)](LICENSE)
+[![PHP](https://img.shields.io/packagist/dependency-v/tsitsishvili/audit-core/php?logo=php&logoColor=white&color=777BB4)](https://packagist.org/packages/tsitsishvili/audit-core)
+[![Laravel](https://img.shields.io/packagist/dependency-v/tsitsishvili/audit-core/laravel/framework?label=laravel&logo=laravel&logoColor=white&color=FF2D20)](https://packagist.org/packages/tsitsishvili/audit-core)
+
+[![Elasticsearch](https://img.shields.io/badge/elasticsearch-8%20%7C%209-005571?logo=elasticsearch&logoColor=white)](https://github.com/tsitsishvili/elastic-audit#readme)
+[![Database](https://img.shields.io/badge/database-MySQL%20%7C%20MariaDB%20%7C%20PostgreSQL%20%7C%20SQLite-4479A1)](https://github.com/tsitsishvili/audit-database#readme)
+[![Log files](https://img.shields.io/badge/log%20files-JSON%20Lines-64748B)](https://github.com/tsitsishvili/audit-file#readme)
+[![MCP](https://img.shields.io/badge/mcp-read--only%20server-4F46E5?logo=modelcontextprotocol&logoColor=white)](MCP.md)
 
 `tsitsishvili/audit-core` is the core of Elastic Audit: HTTP and
 activity audit logging for Laravel with redaction, queued writes, dashboards and an optional MCP server. It does not

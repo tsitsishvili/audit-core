@@ -132,7 +132,7 @@ final class FunctionComparison
     }
 
     /**
-     * `1d` when the filters ask for it, or when hourly points for $functions functions would pass MAX_TREND_POINTS; else `1h`.
+     * `1d` when the filters ask for it, when the window is open (its length is unknown), or when hourly points for $functions functions would pass MAX_TREND_POINTS; else `1h`.
      *
      * @param  array<string, string>  $filters
      */
@@ -144,7 +144,7 @@ final class FunctionComparison
 
         $length = self::windowSeconds($filters);
 
-        return $length === null || (intdiv($length, 3600) + 1) * max(1, $functions) <= self::MAX_TREND_POINTS
+        return $length !== null && (intdiv($length, 3600) + 1) * max(1, $functions) <= self::MAX_TREND_POINTS
             ? '1h'
             : '1d';
     }

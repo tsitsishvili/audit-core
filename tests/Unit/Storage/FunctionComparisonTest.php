@@ -100,7 +100,19 @@ class FunctionComparisonTest extends TestCase
         $this->assertSame('1h', FunctionComparison::trendInterval($week, 50));      // 169 × 50
         $this->assertSame('1d', FunctionComparison::trendInterval($quarter, 50));   // 2,185 × 50
         $this->assertSame('1d', FunctionComparison::trendInterval(['interval' => '1d'] + $week, 50));
-        $this->assertSame('1h', FunctionComparison::trendInterval(['interval' => '1h'], 50)); // open window
+        $this->assertSame('1d', FunctionComparison::trendInterval(['interval' => '1h'], 50)); // open window: length unknown, so the coarser interval
+        $this->assertSame('1d', FunctionComparison::trendInterval(['from' => $week['from'], 'interval' => '1h'], 50));
+        $this->assertSame('1d', FunctionComparison::trendInterval(['to' => 'not a date'] + $week, 50));
+    }
+
+    public function test_hourly_points_may_reach_the_limit_but_not_pass_it(): void
+    {
+        // 999 hours is 1,000 hourly points; times 50 functions is exactly MAX_TREND_POINTS.
+        $window = ['from' => '2026-01-01T00:00:00+00:00', 'to' => '2026-02-11T15:00:00+00:00'];
+
+        $this->assertSame('1h', FunctionComparison::trendInterval($window, 50));
+        $this->assertSame('1d', FunctionComparison::trendInterval($window, 51));
+        $this->assertSame('1d', FunctionComparison::trendInterval(['to' => '2026-02-11T16:00:00+00:00'] + $window, 50));
     }
 
     /** @return array{count: int, avg_ms: float, p75_ms: float, p95_ms: float, max_ms: float, total_ms: float, self_ms: float, exact: bool, trend: list<array{at: string, p75_ms: ?float, count: int}>} */

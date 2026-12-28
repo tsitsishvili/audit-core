@@ -50,6 +50,21 @@ class InstallCommandTest extends TestCase
         $this->assertFileDoesNotExist($this->directory.'/.env');
     }
 
+    public function test_http_logs_are_set_up_with_no_enums(): void
+    {
+        $this->artisan('elastic-audit:install', ['--http' => true, '--no-elasticsearch' => true, '--no-interaction' => true])
+            ->expectsOutputToContain('HTTP logs: send outgoing calls through HttpLog::make(...) and put IncomingHttpLogMiddleware on callback routes. See AUDIT_LOGS.md#logging-outgoing-requests')
+            ->doesntExpectOutputToContain('app/Enums/ElasticAudit')
+            ->assertSuccessful();
+
+        $enums = (require config_path('http_logs.php'))['enums'];
+
+        $this->assertNull($enums['provider']);
+        $this->assertNull($enums['event_type']);
+        $this->assertNull($enums['entity_type']);
+        $this->assertDirectoryDoesNotExist(app_path('Enums/ElasticAudit'));
+    }
+
     public function test_default_app_name_warns(): void
     {
         config(['app.name' => 'Laravel']);

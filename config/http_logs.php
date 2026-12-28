@@ -80,11 +80,18 @@ return [
     ],
 
     /*
-     * Register the backed enum classes your application uses for provider, event type, and
-     * entity type. All three must implement the corresponding Contract interface.
-     * The middleware uses these to resolve string attribute values from the request.
+     * Optional. Providers, event types and entity types are plain strings: pass a string or a
+     * case of any backed enum to HttpLog::make() and HttpLogContext::forEntity(), and set the
+     * third_party_* request attributes for IncomingHttpLogMiddleware the same way.
      *
-     * 'entity_type_default' is the fallback string value when no entity type attribute is set.
+     * Registering a string-backed enum here that implements the matching Contract interface
+     * turns that value into a closed list for IncomingHttpLogMiddleware: a callback whose
+     * provider or event type matches none of the enum's cases is not logged, and an entity
+     * type that matches none becomes the default. With null, the middleware logs the attribute
+     * as given.
+     *
+     * 'entity_type_default' is the entity type of a callback that sets no entity type attribute.
+     * With an entity type enum registered, it has to be one of the enum's cases.
      */
     'enums' => [
         'provider'            => null,

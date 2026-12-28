@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Http\Middleware;
 
+use BackedEnum;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -38,14 +39,16 @@ class IncomingHttpLogMiddleware
      *
      * Set these attributes before this middleware runs (e.g. in the controller
      * or a preceding middleware):
-     *   third_party_provider   — string matching a case in your Provider enum
-     *   third_party_event_type — string matching a case in your HttpLogEventType enum
+     *   third_party_provider   — the provider, as a string or an enum case
+     *   third_party_event_type — the event type, as a string or an enum case
      *   third_party_entity_type / third_party_entity_id — optional entity context
      *   third_party_external_id — optional provider-side identifier (string)
      *   third_party_user_id     — optional acting user id (int or non-empty string)
      *
-     * Register your enum classes in config:
-     *   http_logs.enums.provider, .event_type, .entity_type
+     * The values are logged as given. An enum class registered under
+     * http_logs.enums.provider, .event_type or .entity_type turns that attribute
+     * into a closed list: a provider or event type that matches none of its cases
+     * is not logged, and an entity type that matches none becomes the default.
      *
      * Successful callbacks are logged in terminate(), after the response is sent,
      * so redaction and queue dispatch stay off the response's critical path.
@@ -167,10 +170,10 @@ class IncomingHttpLogMiddleware
 
     /**
      * Resolve the provider, event type, and log context from the trusted request
-     * attributes, or null when capture should be skipped (unregistered enum
-     * classes or attribute values that match no enum case).
+     * attributes, or null when capture should be skipped: an attribute is missing
+     * or unusable, or matches no case of the enum registered for it.
      *
-     * @return array{0: ProviderContract, 1: EventTypeContract, 2: HttpLogContext}|null
+     * @return array{0: BackedEnum|string, 1: BackedEnum|string, 2: HttpLogContext}|null
      */
     private function resolveLogTarget(Request $request): ?array
     {
@@ -199,59 +202,62 @@ class IncomingHttpLogMiddleware
         return [$provider, $eventType, $context];
     }
 
-    private function resolveProvider(mixed $value): ?ProviderContract
+    private function resolveProvider(mixed $value): BackedEnum|string|null
     {
-        /** @var class-string<\BackedEnum&ProviderContract>|null $class */
-        $class = config('http_logs.enums.provider');
-
-        if (! $this->isBackedEnumContract($class, ProviderContract::class)) {
-            return null;
-        }
-
-        $resolved = $this->resolveEnumValue($class, ProviderContract::class, $value);
-
-        return $resolved instanceof ProviderContract ? $resolved : null;
+        return $this->resolveValue('provider', ProviderContract::class, $value);
     }
 
-    private function resolveEventType(mixed $value): ?EventTypeContract
+    private function resolveEventType(mixed $value): BackedEnum|string|null
     {
-        /** @var class-string<\BackedEnum&EventTypeContract>|null $class */
-        $class = config('http_logs.enums.event_type');
-
-        if (! $this->isBackedEnumContract($class, EventTypeContract::class)) {
-            return null;
-        }
-
-        $resolved = $this->resolveEnumValue($class, EventTypeContract::class, $value);
-
-        return $resolved instanceof EventTypeContract ? $resolved : null;
+        return $this->resolveValue('event_type', EventTypeContract::class, $value);
     }
 
-    private function resolveEntityType(mixed $value): ?EntityTypeContract
+    private function resolveEntityType(mixed $value): BackedEnum|string|null
     {
-        /** @var class-string<\BackedEnum&EntityTypeContract>|null $class */
-        $class = config('http_logs.enums.entity_type');
+        $default = config('http_logs.enums.entity_type_default', 'none');
 
-        if (! $this->isBackedEnumContract($class, EntityTypeContract::class)) {
+        return $this->resolveValue('entity_type', EntityTypeContract::class, $value ?? $default)
+            ?? $this->resolveValue('entity_type', EntityTypeContract::class, $default);
+    }
+
+    /**
+     * With no enum registered for the attribute, its value is logged as given. A
+     * registered enum is a closed list, and one that cannot be used logs nothing.
+     *
+     * @param  class-string  $contract
+     */
+    private function resolveValue(string $key, string $contract, mixed $value): BackedEnum|string|null
+    {
+        $class = config("http_logs.enums.{$key}");
+
+        if ($class === null) {
+            return $this->plainValue($value);
+        }
+
+        if (! $this->isBackedEnumContract($class, $contract)) {
             return null;
         }
 
-        $defaultValue = config('http_logs.enums.entity_type_default', 'none');
-        $resolved     = $this->resolveEnumValue(
-            $class,
-            EntityTypeContract::class,
-            $value ?? $defaultValue,
-        );
+        return $this->resolveEnumValue($class, $contract, $value);
+    }
 
-        if (! $resolved instanceof EntityTypeContract) {
-            $resolved = $this->resolveEnumValue(
-                $class,
-                EntityTypeContract::class,
-                $defaultValue,
-            );
+    /**
+     * A non-blank string, an integer or an enum case, as the string a record holds.
+     * Arbitrary objects are rejected instead of being cast through __toString().
+     */
+    private function plainValue(mixed $value): ?string
+    {
+        if ($value instanceof BackedEnum) {
+            $value = $value->value;
         }
 
-        return $resolved instanceof EntityTypeContract ? $resolved : null;
+        if (! is_string($value) && ! is_int($value)) {
+            return null;
+        }
+
+        $value = (string) $value;
+
+        return trim($value) === '' ? null : $value;
     }
 
     /**
@@ -261,7 +267,7 @@ class IncomingHttpLogMiddleware
     {
         if (! is_string($class)
             || ! enum_exists($class)
-            || ! is_subclass_of($class, \BackedEnum::class)
+            || ! is_subclass_of($class, BackedEnum::class)
             || ! is_subclass_of($class, $contract)) {
             return false;
         }
@@ -273,10 +279,10 @@ class IncomingHttpLogMiddleware
      * Resolve only scalar backing values or a case of the configured enum.
      * Arbitrary objects are rejected instead of being cast through __toString().
      *
-     * @param  class-string<\BackedEnum>  $class
+     * @param  class-string<BackedEnum>  $class
      * @param  class-string  $contract
      */
-    private function resolveEnumValue(string $class, string $contract, mixed $value): ?\BackedEnum
+    private function resolveEnumValue(string $class, string $contract, mixed $value): ?BackedEnum
     {
         if ($value instanceof $class && $value instanceof $contract) {
             return $value;

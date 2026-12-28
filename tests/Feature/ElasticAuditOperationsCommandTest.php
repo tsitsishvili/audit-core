@@ -174,12 +174,36 @@ class ElasticAuditOperationsCommandTest extends TestCase
     {
         config([
             'http_logs.enabled'        => true,
-            'http_logs.enums.provider' => null,
+            'http_logs.enums.provider' => 'App\\Enums\\ElasticAudit\\MissingProvider',
         ]);
 
         $this->artisan('elastic-audit:health')
-            ->expectsOutputToContain('HTTP logs: enums.provider')
+            ->expectsOutputToContain('HTTP logs: enums.provider must be a string-backed enum')
             ->assertFailed();
+    }
+
+    public function test_health_does_not_count_an_unregistered_http_enum_as_an_error(): void
+    {
+        config([
+            'http_logs.enabled'           => true,
+            'http_logs.enums.provider'    => null,
+            'http_logs.enums.event_type'  => null,
+            'http_logs.enums.entity_type' => null,
+        ]);
+
+        Artisan::call('elastic-audit:health', ['--json' => true]);
+        $checks = json_decode(Artisan::output(), true)['checks'];
+
+        foreach (['provider', 'event_type', 'entity_type'] as $key) {
+            $this->assertContains([
+                'status'  => 'info',
+                'message' => "HTTP logs: enums.{$key} is not set, so every value is logged as given.",
+            ], $checks);
+        }
+
+        $errors = array_column(array_filter($checks, fn (array $check): bool => $check['status'] === 'error'), 'message');
+
+        $this->assertSame([], array_values(array_filter($errors, fn (string $message): bool => str_contains($message, 'enums.'))));
     }
 
     public function test_health_command_rejects_integer_backed_http_enum(): void

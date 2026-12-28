@@ -11,6 +11,13 @@ use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
 
 class HttpLogContextTest extends TestCase
 {
+    public function test_for_entity_accepts_a_plain_string_entity_type(): void
+    {
+        $context = HttpLogContext::forEntity(entityType: 'parcel', entityId: '1');
+
+        $this->assertSame('parcel', $context->entityType);
+    }
+
     public function test_for_entity_accepts_integer_user_id(): void
     {
         $context = HttpLogContext::forEntity(

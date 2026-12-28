@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Http;
 
+use BackedEnum;
 use GuzzleHttp\Promise\Create;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
 use Throwable;
-use Tsitsishvili\ElasticAudit\Contracts\EventTypeContract;
-use Tsitsishvili\ElasticAudit\Contracts\ProviderContract;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\AuditSource;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
@@ -39,8 +38,8 @@ final class OutgoingHttpLogMiddleware
     private readonly bool $capture;
 
     public function __construct(
-        private readonly ProviderContract $provider,
-        private readonly EventTypeContract $eventType,
+        private readonly BackedEnum|string $provider,
+        private readonly BackedEnum|string $eventType,
         private readonly HttpLogContext $context,
         private readonly SensitiveDataRedactor $redactor,
         ?bool $capture = null,

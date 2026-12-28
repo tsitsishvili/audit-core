@@ -4,23 +4,31 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\DataTransferObjects;
 
+use BackedEnum;
 use Illuminate\Support\Str;
-use Tsitsishvili\ElasticAudit\Contracts\EventTypeContract;
-use Tsitsishvili\ElasticAudit\Contracts\ProviderContract;
 use Tsitsishvili\ElasticAudit\Enums\HttpDirection;
 use Tsitsishvili\ElasticAudit\Support\AuditSourceResolver;
+use Tsitsishvili\ElasticAudit\Support\EnumValue;
 use Tsitsishvili\ElasticAudit\Support\TraceContext;
 
 final readonly class HttpLogData
 {
     public const SCHEMA_VERSION = 6;
 
+    /**
+     * Held as strings, so a queued job names none of the application's enum classes:
+     * a worker can read it whichever cases its own copy of the code knows.
+     */
+    public string $provider;
+
+    public string $eventType;
+
     public function __construct(
         public string $eventId,
         public string $timestamp,
         public string $requestId,
-        public ProviderContract $provider,
-        public EventTypeContract $eventType,
+        BackedEnum|string $provider,
+        BackedEnum|string $eventType,
         public HttpDirection $direction,
         public string $httpMethod,
         public string $httpUrl,
@@ -45,11 +53,35 @@ final readonly class HttpLogData
         public ?string $spanId = null,
         public ?string $traceParent = null,
         public ?AuditSource $source = null,
-    ) {}
+    ) {
+        $this->provider  = EnumValue::string($provider);
+        $this->eventType = EnumValue::string($eventType);
+    }
+
+    /**
+     * Jobs queued before the provider and the event type became strings carry them as
+     * enum cases. A property the payload lacks stays unset, as it does without this method.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function __unserialize(array $data): void
+    {
+        foreach ($data as $property => $value) {
+            if (! property_exists($this, $property)) {
+                continue;
+            }
+
+            if (in_array($property, ['provider', 'eventType'], true) && $value instanceof BackedEnum) {
+                $value = EnumValue::string($value);
+            }
+
+            $this->{$property} = $value;
+        }
+    }
 
     public static function make(
-        ProviderContract $provider,
-        EventTypeContract $eventType,
+        BackedEnum|string $provider,
+        BackedEnum|string $eventType,
         HttpDirection $direction,
         string $httpMethod,
         string $httpUrl,
@@ -94,7 +126,7 @@ final readonly class HttpLogData
             httpStatusCode: $httpStatusCode,
             httpStatusClass: $statusClass,
             latencyMs: $latencyMs,
-            entityType: (string) $context->entityType->value,
+            entityType: EnumValue::string($context->entityType),
             entityId: $context->entityId,
             externalId: $context->externalId,
             userId: $context->userId,

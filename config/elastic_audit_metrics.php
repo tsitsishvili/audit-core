@@ -8,9 +8,10 @@ return [
      * default so installing this package never changes production load.
      */
     'enabled' => env('ELASTIC_AUDIT_METRICS_ENABLED', false),
-    // The storage driver for metrics and profiles. Not profiles.driver, which
+    // The storage driver for metrics and profiles: 'elasticsearch', 'database'
+    // or 'file'. Unset means where the logs go. Not profiles.driver, which
     // picks the profiler extension (auto, excimer or xhprof).
-    'driver'     => env('ELASTIC_AUDIT_METRICS_DRIVER', 'elasticsearch'),
+    'driver'     => env('ELASTIC_AUDIT_METRICS_DRIVER'),
     'queue'      => env('ELASTIC_AUDIT_METRICS_QUEUE', 'default'),
     'batch_size' => env('ELASTIC_AUDIT_METRICS_BATCH_SIZE', 100),
     // Spans are buffered until their transaction finishes; past this many the

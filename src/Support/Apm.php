@@ -19,16 +19,13 @@ final class Apm
     public static function available(): bool
     {
         try {
-            $config = app('config');
-
-            if (! (bool) $config->get('elastic_audit_metrics.enabled', false)) {
+            if (! (bool) app('config')->get('elastic_audit_metrics.enabled', false)) {
                 return false;
             }
 
-            return app(AuditStores::class)->has(
-                AuditStores::METRICS,
-                $config->get('elastic_audit_metrics.driver') ?: 'elasticsearch',
-            );
+            $stores = app(AuditStores::class);
+
+            return $stores->has(AuditStores::METRICS, $stores->driver(AuditStores::METRICS));
         } catch (Throwable) {
             return false;
         }

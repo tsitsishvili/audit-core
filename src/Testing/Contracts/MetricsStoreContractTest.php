@@ -231,15 +231,27 @@ abstract class MetricsStoreContractTest extends TestCase
 
     public function test_function_statistics_of_an_open_window_have_no_comparison(): void
     {
+        // Enough calls to be comparable, so a store that compares the window with itself would answer `stable`.
         $this->writeAll(
             $this->functionSpan('first', '2026-12-16T09:15:00.000Z', 100.0),
+            $this->functionSpan('first', '2026-12-16T09:30:00.000Z', 100.0),
+            $this->functionSpan('first', '2026-12-16T09:45:00.000Z', 100.0),
             $this->functionSpan('second', '2026-12-16T10:15:00.000Z', 200.0),
+            $this->functionSpan('second', '2026-12-16T10:30:00.000Z', 200.0),
+            $this->functionSpan('second', '2026-12-16T10:45:00.000Z', 200.0),
         );
 
-        $this->assertEquals(
-            ['first' => 'unknown', 'second' => 'unknown'],
-            array_column($this->store()->functionStatistics([]), 'status', 'key'),
-        );
+        $rows = $this->store()->functionStatistics([]);
+
+        $this->assertEqualsCanonicalizing(['first', 'second'], array_column($rows, 'key'));
+
+        foreach ($rows as $row) {
+            $this->assertSame('unknown', $row['status']);
+            $this->assertSame(0, $row['baseline_count']);
+            $this->assertNull($row['baseline_avg_ms']);
+            $this->assertNull($row['delta_ms']);
+            $this->assertNull($row['delta_pct']);
+        }
     }
 
     #[Group('overview')]

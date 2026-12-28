@@ -34,8 +34,10 @@ surrounding request behavior or exposing sensitive data.
    `laravel/mcp` nor a metrics package. Activity logs are on by default, so give them a storage too
    (`--activity --activity-driver=file`) or set `ACTIVITY_LOGS_ENABLED=false`.
 
-3. Inspect the classes registered under `http_logs.enums`. Use only real backed enum cases implementing the package
-   contracts; never guess provider, event-type, or entity-type cases.
+3. Find the provider, event-type, and entity-type values the application already logs: its existing
+   `HttpLog::make(...)` calls, its own enums, and the classes registered under `http_logs.enums`. The APIs take a plain
+   string or a case of any backed enum, and no enum has to exist or be registered, so reuse what is there; never guess
+   a case or add a second spelling of a value the application already has.
 4. Decide whether the task concerns third-party HTTP traffic, actor/model activity, or both. Do not enable or configure
    an unrelated subsystem.
 5. Check each subsystem's storage driver: `http_logs.driver` and `activity_logs.driver` (`HTTP_LOGS_DRIVER`,
@@ -60,9 +62,9 @@ do not inherit the package middleware. Request hooks that mutate the outgoing re
 stored snapshot differ from the bytes ultimately sent.
 
 ```php
-use App\Enums\ElasticAudit\EntityType;
-use App\Enums\ElasticAudit\EventType;
-use App\Enums\ElasticAudit\Provider;
+use App\Enums\EntityType;
+use App\Enums\EventType;
+use App\Enums\Provider;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
 use Tsitsishvili\ElasticAudit\Facades\HttpLog;
 
@@ -108,8 +110,9 @@ $request->attributes->set('third_party_user_id', auth()->id());
 ```
 
 Never take `third_party_provider`, `third_party_event_type`, or `third_party_entity_type` from route parameters, query
-strings, headers, or request bodies. User-controlled values could spoof audit metadata. The middleware skips capture
-when registered enum classes or matching values cannot be resolved.
+strings, headers, or request bodies. User-controlled values could spoof audit metadata. With no enum registered under
+`http_logs.enums` the middleware logs the attributes as given; with one registered it skips a callback whose provider
+or event type matches none of its cases. A callback that sets no provider or event type is always skipped.
 
 Successful callbacks are captured in the middleware's `terminate()` phase after the response is sent. Exception paths
 are captured inline so their details are not lost. Direct unit tests of the middleware must call `terminate()` after a
@@ -164,7 +167,7 @@ when the domain needs a more specific origin.
 - Add application-specific secret names to the relevant `redaction.block` list.
 - Avoid `redaction.allow` unless clear-text storage is an explicit, reviewed requirement. Allow entries override both
   built-in and configured blocking.
-- Register payment provider enum values in `http_logs.payment_provider_values` so payment-specific body handling is
+- List payment providers, as strings or enum cases, in `http_logs.payment_provider_values` so payment-specific body handling is
   applied. Payment bodies are not stored unless `HTTP_LOGS_PAYMENT_BODY_MODE=preview`.
 - Queued log jobs are encrypted. Dispatching processes and workers must share `APP_KEY`.
 - Undecodable bodies default to headers plus a keyed raw-body hash. Treat
@@ -245,7 +248,8 @@ be `1`–`32767`. Configure dashboard authorization with `Dashboard::auth(...)` 
 - Complete capture or terminal indexing failures emit a sanitized `AuditOperationFailed` event; test monitoring
   listeners without expecting raw exceptions or payload data on that event.
 - Use Laravel HTTP fakes for provider responses while exercising the audited `PendingRequest`.
-- Test callback attribute mapping, especially invalid or absent enum values, and exercise the terminable success path.
+- Test callback attribute mapping, especially absent values and values outside a registered enum, and exercise the
+  terminable success path.
 - Test new redaction rules with representative camelCase, kebab-case, and snake_case keys.
 - Run the focused tests first, then the full application suite.
 - Run `php artisan elastic-audit:health` in an environment that is allowed to reach the configured store (the logs

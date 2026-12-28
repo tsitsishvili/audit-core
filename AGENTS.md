@@ -69,8 +69,11 @@ needs.
   Do not use Laravel `pool()` / `batch()` for audited calls: they create separate pending requests without the package
   middleware. Hooks that mutate a request after the logger snapshots it can also make the stored request differ from
   what is sent.
-- Pass real backed enum cases implementing `ProviderContract`, `EventTypeContract`, and `EntityTypeContract` to the HTTP
-  logging APIs. Inspect the classes registered under `http_logs.enums` and **never invent enum cases**.
+- The HTTP logging APIs take the provider, the event type and the entity type as a plain string or a case of any
+  backed enum; no enum has to exist or be registered. Reuse what the application already logs: read its existing
+  `HttpLog::make(...)` calls, its own enums and the classes registered under `http_logs.enums` first, and **never
+  invent a second spelling or an enum case** for a value it already has. A class registered under `http_logs.enums`
+  is a closed list for the callback middleware, so a new provider or event type also needs a case there.
 - For incoming callbacks, use `IncomingHttpLogMiddleware` and set the `third_party_*` request attributes from trusted
   server-side code. **Never derive provider, event, or entity types from user-controlled request input** — doing so lets
   a caller spoof audit metadata.
@@ -171,7 +174,9 @@ $request->attributes->set('third_party_entity_id', (string) $order->getKey());
 $request->attributes->set('third_party_user_id', auth()->id());
 ```
 
-The middleware skips capture when registered enum classes or matching values cannot be resolved. Successful callbacks
+With no enum registered under `http_logs.enums`, the middleware logs the attributes as given, and the application's
+own enum cases or plain strings both work. With one registered, it skips a callback whose provider or event type
+matches none of its cases. It also skips a callback that sets no provider or event type. Successful callbacks
 are queued from the middleware's `terminate()` phase after the response is sent; exception paths are captured inline so
 their failure details are preserved. Use `HttpLog::logIncoming()` only when middleware cannot represent the flow, and
 pass the real response and exception so status and failure data stay accurate.
@@ -206,7 +211,7 @@ not produce audit records.
 With the Elasticsearch driver:
 
 ```bash
-php artisan vendor:publish --tag=elastic-audit   # config + enum stubs
+php artisan vendor:publish --tag=elastic-audit   # config
 php artisan elastic-audit:lifecycle-policy       # install first
 php artisan http-logs:create-index               # only if HTTP logs are enabled
 php artisan activity-logs:create-index           # only if activity logs are enabled
@@ -218,7 +223,7 @@ php artisan elastic-audit:health
 With the database driver (`HTTP_LOGS_DRIVER=database`, `ACTIVITY_LOGS_DRIVER=database`):
 
 ```bash
-php artisan vendor:publish --tag=elastic-audit            # config + enum stubs
+php artisan vendor:publish --tag=elastic-audit            # config
 php artisan vendor:publish --tag=elastic-audit-database   # config/audit_database.php + migrations, once
 php artisan migrate
 php artisan elastic-audit:health
@@ -228,7 +233,7 @@ With the file driver (`HTTP_LOGS_DRIVER=file`, `ACTIVITY_LOGS_DRIVER=file`) ther
 write makes the directories:
 
 ```bash
-php artisan vendor:publish --tag=elastic-audit      # config + enum stubs
+php artisan vendor:publish --tag=elastic-audit      # config
 php artisan vendor:publish --tag=audit-file-config  # config/audit_file.php, only to change the path or the modes
 php artisan elastic-audit:health                    # as the user the queue workers run as
 ```
@@ -251,7 +256,8 @@ are enabled. Configure dashboard authorization with `Dashboard::auth(...)` befor
 - Use `Bus::fake()` and assert `LogHttpRequestJob`, `LogActivityJob`, `LogMetricBatchJob`, or `LogProfileJob` dispatch
   instead of requiring Elasticsearch, an audit database or log files.
 - Use Laravel HTTP fakes for provider responses while exercising the audited `PendingRequest`.
-- Test callback attribute mapping, especially invalid or absent enum values. Direct middleware unit tests must invoke
+- Test callback attribute mapping, especially absent values and, where an enum is registered, values that match none
+  of its cases. Direct middleware unit tests must invoke
   `terminate()` for successful callbacks; full Laravel HTTP tests do this through the kernel.
 - Test new redaction rules with representative camelCase, kebab-case, and snake_case keys.
 - Run `php artisan elastic-audit:health` only where the configured store (the logs cluster, the audit database or the

@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Http;
 
+use BackedEnum;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
-use Tsitsishvili\ElasticAudit\Contracts\EventTypeContract;
-use Tsitsishvili\ElasticAudit\Contracts\ProviderContract;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
 use Tsitsishvili\ElasticAudit\Services\Redactors\HttpPayloadRedactorResolver;
 use Tsitsishvili\ElasticAudit\Services\Redactors\PaymentRedactor;
@@ -45,8 +44,8 @@ class HttpLogClientFactory
      * APIs create separate child requests and are not covered.
      */
     public function make(
-        ProviderContract $provider,
-        EventTypeContract $eventType,
+        BackedEnum|string $provider,
+        BackedEnum|string $eventType,
         HttpLogContext $context,
     ): PendingRequest {
         return $this->httpFactory

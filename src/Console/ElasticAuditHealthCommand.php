@@ -163,8 +163,15 @@ class ElasticAuditHealthCommand extends Command
         foreach ($checks as $key => $contract) {
             $class = config("http_logs.enums.{$key}");
 
+            // The enums are optional: without one, the logger records whatever string it is given.
+            if ($class === null) {
+                $report->info("HTTP logs: enums.{$key} is not set, so every value is logged as given.");
+
+                continue;
+            }
+
             if (! $this->isBackedEnumContract($class, $contract)) {
-                $report->error("HTTP logs: enums.{$key} must be a string-backed enum implementing {$contract}.");
+                $report->error("HTTP logs: enums.{$key} must be a string-backed enum implementing {$contract}, or null to log every value as given.");
 
                 continue;
             }

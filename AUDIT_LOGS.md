@@ -30,7 +30,7 @@ status codes, entity context, and sanitized request/response payload previews. I
 - [Publish Configuration](#publish-configuration)
 - [Environment Variables](#environment-variables)
 - [Configuration Reference](#configuration-reference)
-- [Register Application Enums](#register-application-enums)
+- [Providers, Event Types and Entity Types](#providers-event-types-and-entity-types)
 - [What Gets Logged](#what-gets-logged)
 - [Event Source](#event-source)
 - [Create Elasticsearch Index](#create-elasticsearch-index)
@@ -57,15 +57,14 @@ status codes, entity context, and sanitized request/response payload previews. I
     composer require tsitsishvili/elastic-audit
     ```
 
-2. Publish the config files and enum stubs:
+2. Publish the config files:
 
     ```bash
     php artisan vendor:publish --tag=elastic-audit
     ```
 
-3. Register the application's provider, event type, and entity type enums in `config/http_logs.php`.
-4. Enable logging and choose the storage driver in `.env` (`HTTP_LOGS_DRIVER`, `elasticsearch` by default).
-5. Set up the storage. For Elasticsearch, configure the connection, install the lifecycle policy, then create the index
+3. Enable logging and choose the storage driver in `.env` (`HTTP_LOGS_DRIVER`, `elasticsearch` by default).
+4. Set up the storage. For Elasticsearch, configure the connection, install the lifecycle policy, then create the index
    and aliases:
 
     ```bash
@@ -83,13 +82,15 @@ status codes, entity context, and sanitized request/response payload previews. I
    For log files there is nothing to create: the first write makes the directories. Schedule pruning (see
    [File Storage](#file-storage)).
 
-6. Run a queue worker for the configured logs queue:
+5. Run a queue worker for the configured logs queue:
 
     ```bash
     php artisan queue:work --queue=default
     ```
 
-7. Use `HttpLog::make(...)` for outgoing provider calls or `IncomingHttpLogMiddleware` for incoming callbacks.
+6. Use `HttpLog::make(...)` for outgoing provider calls or `IncomingHttpLogMiddleware` for incoming callbacks. The
+   provider, the event type and the entity type are plain strings or enum cases, and nothing has to be registered
+   first: see [Providers, Event Types and Entity Types](#providers-event-types-and-entity-types).
 
 ## Requirements
 
@@ -143,14 +144,8 @@ config/elastic_audit_mcp.php
 config/log_elasticsearch.php        # with the Elasticsearch driver
 config/elastic_audit_metrics.php    # with the Elasticsearch driver
 config/elastic_audit.php            # the source app
-app/Enums/ElasticAudit/Provider.php
-app/Enums/ElasticAudit/EventType.php
-app/Enums/ElasticAudit/EntityType.php
 public/vendor/elastic-audit/*
 ```
-
-The enum stubs are starting-point implementations of the three package contracts. Edit them to match the providers and
-event types used by the application.
 
 The database driver's files are not part of the `elastic-audit` tag. Publish them with:
 
@@ -307,11 +302,11 @@ is set.
 | `payment_body_mode`         | `metadata`                 | Payment provider bodies: `metadata` stores none; `preview` stores the key-redacted body. Any other value is treated as `metadata`.                                                                                                                                                |
 | `index_alias`               | `null`                     | Elasticsearch read alias; `null` derives `{prefix}_http_logs`.                                                                                                                          |
 | `index_alias_write`         | `null`                     | Elasticsearch write alias; `null` derives `{prefix}_http_logs_write`.                                                                                                                   |
-| `enums.provider`            | `null`                     | Backed enum class implementing `ProviderContract`.                                                                                                                                      |
-| `enums.event_type`          | `null`                     | Backed enum class implementing `EventTypeContract`.                                                                                                                                     |
-| `enums.entity_type`         | `null`                     | Backed enum class implementing `EntityTypeContract`.                                                                                                                                    |
-| `enums.entity_type_default` | `none`                     | Fallback entity type value for incoming callback logs.                                                                                                                                  |
-| `payment_provider_values`   | `[]`                       | Provider enum values that should use payment-specific redaction.                                                                                                                        |
+| `enums.provider`            | `null`                     | Optional. String-backed enum implementing `ProviderContract`: the callback middleware then logs only its cases. `null` logs any provider.                                               |
+| `enums.event_type`          | `null`                     | Optional. String-backed enum implementing `EventTypeContract`: the callback middleware then logs only its cases. `null` logs any event type.                                            |
+| `enums.entity_type`         | `null`                     | Optional. String-backed enum implementing `EntityTypeContract`: an entity type outside its cases becomes the default. `null` logs any.                                                  |
+| `enums.entity_type_default` | `none`                     | Entity type of a callback that sets none. With an entity type enum registered, it must be one of its cases.                                                                             |
+| `payment_provider_values`   | `[]`                       | Providers, as strings or enum cases, that use payment-specific redaction.                                                                                                               |
 | `redaction.headers.allow`   | `[]`                       | Header names to never redact, even when a default rule matches (exact match; takes precedence). See [Redaction Notes](#redaction-notes).                                                |
 | `redaction.headers.block`   | `[]`                       | Extra header names to always redact, in addition to the defaults (whole-word match).                                                                                                    |
 | `redaction.body.allow`      | `[]`                       | Body keys to never redact, even when a default rule matches (exact match; takes precedence).                                                                                            |
@@ -368,16 +363,56 @@ Ships with the file driver. Publish it with `--tag=audit-file-config`.
 | `permissions.directory` | `0700`               | Mode of the directories the driver creates. Directories that already exist keep their mode.             |
 | `permissions.file`      | `0600`               | Mode of the files the driver creates. Files that already exist keep their mode.                         |
 
-## Register Application Enums
+## Providers, Event Types and Entity Types
 
-Each application defines its own provider, event type, and entity type enums. These enums must implement the package
-contracts. The package config defaults these classes to `null`; incoming callback logging is skipped until valid enum
-classes are registered. A missing or invalid enum class is treated as not configured instead of crashing the request.
+Every HTTP log entry names a provider, an event type and an entity type. All three are plain strings, and nothing has
+to be registered before the first entry is written. Pass a string, or a case of any backed enum, to `HttpLog::make()`,
+`HttpLog::logIncoming()` and `HttpLogContext::forEntity()`; the entry holds the string, or the case's value:
+
+```php
+HttpLog::make(
+    provider: 'delivery',
+    eventType: 'delivery_order_create',
+    context: HttpLogContext::forEntity(entityType: 'order', entityId: (string) $order->getKey()),
+)->post('https://provider.example/orders', $payload);
+```
+
+A value is stored as given: it is not trimmed, lowercased or checked against a list. The dashboard offers the
+providers and event types it finds as filter choices, so keep each set small and fixed. An enum of the application's
+own is the usual way to do that, and the examples in this guide use `App\Enums\Provider`, `App\Enums\EventType` and
+`App\Enums\EntityType`:
 
 ```php
 <?php
 
-namespace App\Enums\ElasticAudit;
+namespace App\Enums;
+
+enum Provider: string
+{
+    case Delivery = 'delivery';
+    case Payment = 'payment';
+}
+```
+
+An enum passed to these methods needs no package interface.
+
+### Enums as a Closed List for Callbacks
+
+`IncomingHttpLogMiddleware` reads the provider, the event type and the entity type from request attributes. With no
+enum registered it logs them as given. An enum registered in `config/http_logs.php` makes the middleware check that
+attribute against the enum's cases:
+
+- a callback whose provider or event type matches no case is not logged;
+- an entity type that matches no case, or is not set, becomes `entity_type_default`, which then has to be a case too.
+
+A registered enum is string-backed and implements the package contract for its value: `ProviderContract`,
+`EventTypeContract` or `EntityTypeContract`. The three keys are independent, so one can name an enum while the others
+stay `null`. The enums are the application's own classes, in any namespace:
+
+```php
+<?php
+
+namespace App\Enums;
 
 use Tsitsishvili\ElasticAudit\Contracts\ProviderContract;
 
@@ -391,7 +426,7 @@ enum Provider: string implements ProviderContract
 ```php
 <?php
 
-namespace App\Enums\ElasticAudit;
+namespace App\Enums;
 
 use Tsitsishvili\ElasticAudit\Contracts\EventTypeContract;
 
@@ -406,7 +441,7 @@ enum EventType: string implements EventTypeContract
 ```php
 <?php
 
-namespace App\Enums\ElasticAudit;
+namespace App\Enums;
 
 use Tsitsishvili\ElasticAudit\Contracts\EntityTypeContract;
 
@@ -427,13 +462,22 @@ Register them in `config/http_logs.php`:
     'entity_type' => App\Enums\EntityType::class,
     'entity_type_default' => 'none',
 ],
+```
 
+A class that is set but cannot be used (it does not exist, is not string-backed, or does not implement the contract)
+logs no callbacks, and `php artisan elastic-audit:health` reports it as an error. `HttpLog::make()` and
+`HttpLog::logIncoming()` never read this configuration: they log whatever they are given.
+
+### Payment Providers
+
+```php
 'payment_provider_values' => [
-    App\Enums\Provider::Payment->value,
+    App\Enums\Provider::Payment,
+    'bank',
 ],
 ```
 
-Providers listed in `payment_provider_values` use the payment redactor.
+Providers listed in `payment_provider_values`, as strings or enum cases, use the payment redactor.
 
 ## What Gets Logged
 
@@ -455,8 +499,8 @@ data, and failure information.
 | `source.name`       | `{app}:{runtime}`, for example `api:queue`; the runtime alone without an app.            |
 | `trace.id`          | Optional trace id from the context, `traceparent`, or the active metrics trace.           |
 | `trace.span_id`     | Optional span id from the context, `traceparent`, or the active metrics trace.            |
-| `provider`          | Provider enum value, for example `delivery` or `payment`.                                 |
-| `event_type`        | Event type enum value, for example `delivery_order_create`.                               |
+| `provider`          | Provider, for example `delivery` or `payment`.                                            |
+| `event_type`        | Event type, for example `delivery_order_create`.                                          |
 | `direction`         | `outgoing` for provider calls or `incoming` for callbacks.                                |
 | `http.method`       | HTTP method, for example `GET`, `POST`, or `PATCH`.                                       |
 | `http.url`          | URL without query string. Query strings are stripped to avoid storing tokens or API keys. |
@@ -641,8 +685,8 @@ Use the health command during deploys or runbooks. It checks each subsystem's co
 package provides it, then the store itself. On Elasticsearch it validates cluster reachability, aliases and write-index
 topology, the current write-index and index-template mappings, Elasticsearch names, and lifecycle configuration; on the
 database driver, the checks are listed under [Database Storage](#database-storage), and on the file driver under
-[File Storage](#file-storage). For every driver it also checks the HTTP enum classes and the queue retry and
-body-capture options:
+[File Storage](#file-storage). For every driver it also checks the HTTP enum classes that are registered (none is
+needed) and the queue retry and body-capture options:
 
 ```bash
 php artisan elastic-audit:health
@@ -861,6 +905,9 @@ The dashboards and the MCP tools work, with these limits (see the
 Use `HttpLog::make(...)` to obtain a logging-aware HTTP client instead of using Laravel's `Http` facade
 directly.
 
+The provider, the event type and the entity type are each a string or a case of any backed enum; see
+[Providers, Event Types and Entity Types](#providers-event-types-and-entity-types).
+
 `HttpLogContext` accepts `int|string|null` for `userId`. The DTO preserves the supplied PHP value while the stored
 record holds every non-null user id as a string, so integers, UUIDs, and other string identifiers filter consistently.
 
@@ -988,6 +1035,10 @@ class DeliveryCallbackController
 
 Do not resolve provider or event type from URL segments or request input. Set these values from application code so
 user-controlled data cannot spoof log metadata.
+
+Each attribute takes a string or an enum case. With no enum registered for it in `config/http_logs.php` the middleware
+logs it as given; a registered enum makes it a closed list. See
+[Enums as a Closed List for Callbacks](#enums-as-a-closed-list-for-callbacks).
 
 `third_party_user_id` accepts an integer or non-empty string, including a UUID. Set it only from trusted server-side
 identity state, never from callback input.
@@ -1345,7 +1396,7 @@ keyed from `APP_KEY`, so a log reader cannot brute-force a short body such as an
 clear-text storage for XML, plain text, scalar JSON, and similar payloads; use it only for providers whose bodies are
 known to contain no secrets. Bodies above the capture cap are headers-only, with no preview or hash.
 
-For payment providers, add the provider enum value to `payment_provider_values`. Their bodies are not stored unless
+For payment providers, add the provider's value to `payment_provider_values`. Their bodies are not stored unless
 `HTTP_LOGS_PAYMENT_BODY_MODE=preview`, which stores the key-redacted body.
 
 > Activity logging applies the same redaction to its `changes` and `metadata` maps — see
@@ -1463,9 +1514,13 @@ $request->attributes->set('third_party_entity_type', EntityType::Order->value);
 $request->attributes->set('third_party_entity_id', $orderId);
 ```
 
-Provider, event type, and entity type enum classes must also be registered in `config/http_logs.php`.
-If one of these classes is `null`, missing, not a backed enum, or does not implement the required package contract, the
-middleware skips logging for that callback instead of throwing.
+The provider and the event type are required; a callback that sets neither, or sets a blank value, is not logged.
+
+No enum has to be registered. When one is registered under `http_logs.enums` for the provider or the event type, a
+callback whose attribute matches none of its cases is skipped. A registered class that cannot be used (it does not
+exist, is not string-backed, or does not implement the package contract) skips every callback, and
+`php artisan elastic-audit:health` reports it. The middleware never throws. See
+[Enums as a Closed List for Callbacks](#enums-as-a-closed-list-for-callbacks).
 
 ### Lifecycle policy command fails in CI
 
@@ -1481,7 +1536,7 @@ indexes use it until lifecycle is enabled before index creation.
 
 ### Payment data appears too detailed
 
-Add payment provider enum values to `payment_provider_values`:
+Add the payment providers' values, as strings or enum cases, to `payment_provider_values`:
 
 ```php
 'payment_provider_values' => [
@@ -1589,8 +1644,8 @@ dispatched. This is appropriate when the subject under test calls the facade and
 assert what it called without wiring up the full stack.
 
 ```php
-use App\Enums\ElasticAudit\EventType;
-use App\Enums\ElasticAudit\Provider;
+use App\Enums\EventType;
+use App\Enums\Provider;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
 use Tsitsishvili\ElasticAudit\Facades\HttpLog;
 

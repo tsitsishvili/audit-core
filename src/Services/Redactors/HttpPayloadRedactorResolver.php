@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Services\Redactors;
 
 use BackedEnum;
-use Tsitsishvili\ElasticAudit\Contracts\ProviderContract;
+use Tsitsishvili\ElasticAudit\Support\EnumValue;
 
 final class HttpPayloadRedactorResolver
 {
@@ -14,9 +14,9 @@ final class HttpPayloadRedactorResolver
         private readonly PaymentRedactor $paymentRedactor,
     ) {}
 
-    public function forProvider(ProviderContract $provider): SensitiveDataRedactor
+    public function forProvider(BackedEnum|string $provider): SensitiveDataRedactor
     {
-        $providerValue = (string) $provider->value;
+        $providerValue = EnumValue::string($provider);
 
         foreach ((array) config('http_logs.payment_provider_values', []) as $configuredValue) {
             if ($configuredValue instanceof BackedEnum) {

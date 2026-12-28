@@ -24,6 +24,19 @@ class HttpPayloadRedactorResolverTest extends TestCase
         $this->assertSame($payment, $resolver->forProvider(IntBackedProvider::Delivery));
     }
 
+    public function test_matches_a_provider_given_as_a_string(): void
+    {
+        config(['http_logs.payment_provider_values' => ['bank', TestProvider::Payment]]);
+
+        $default  = new SensitiveDataRedactor;
+        $payment  = new PaymentRedactor;
+        $resolver = new HttpPayloadRedactorResolver($default, $payment);
+
+        $this->assertSame($payment, $resolver->forProvider('bank'));
+        $this->assertSame($payment, $resolver->forProvider('payment'));
+        $this->assertSame($default, $resolver->forProvider('courier'));
+    }
+
     public function test_accepts_configured_enum_cases_and_falls_back_for_other_providers(): void
     {
         config(['http_logs.payment_provider_values' => [TestProvider::Payment]]);

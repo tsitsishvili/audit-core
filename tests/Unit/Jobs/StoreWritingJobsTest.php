@@ -87,6 +87,11 @@ class StoreWritingJobsTest extends TestCase
 
         $this->assertArrayHasKey($httpJob->data->eventId, $http->records);
         $this->assertArrayHasKey($activityJob->data->eventId, $activity->records);
+
+        // Those payloads carry the provider and the event type as enum cases; the data now holds their values.
+        $this->assertSame('delivery', $httpJob->data->provider);
+        $this->assertSame('delivery_order_create', $httpJob->data->eventType);
+        $this->assertSame('delivery', $http->records[$httpJob->data->eventId]['provider']);
     }
 
     public function test_the_metric_batch_job_writes_through_the_metrics_store(): void

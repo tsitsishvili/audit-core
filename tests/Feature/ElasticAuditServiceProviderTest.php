@@ -49,6 +49,22 @@ class ElasticAuditServiceProviderTest extends TestCase
         $this->assertFileExists(array_keys($paths)[0].'/manifest.json');
     }
 
+    /**
+     * HTTP logs take plain strings, so the package ships no enums for the application to fill in.
+     */
+    public function test_the_package_publishes_nothing_into_the_applications_code(): void
+    {
+        $targets = array_values(ServiceProvider::pathsToPublish(ElasticAuditServiceProvider::class));
+
+        $this->assertContains(config_path('http_logs.php'), $targets);
+
+        foreach ($targets as $target) {
+            $this->assertStringStartsNotWith(app_path(), $target);
+        }
+
+        $this->assertDirectoryDoesNotExist(__DIR__.'/../../stubs');
+    }
+
     public function test_registers_http_payload_redactor_resolver_as_singleton(): void
     {
         $this->assertSame(

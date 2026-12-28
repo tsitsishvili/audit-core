@@ -19,6 +19,7 @@ use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\PlainProvider;
 
 class HttpLogFacadeTest extends TestCase
 {
@@ -48,6 +49,102 @@ class HttpLogFacadeTest extends TestCase
         )->post('https://provider.example/orders', ['order_id' => 1]);
 
         Bus::assertDispatched(LogHttpRequestJob::class);
+    }
+
+    public function test_make_takes_plain_strings_with_no_enums_registered(): void
+    {
+        config([
+            'http_logs.enums.provider'    => null,
+            'http_logs.enums.event_type'  => null,
+            'http_logs.enums.entity_type' => null,
+        ]);
+        Bus::fake();
+        Http::fake(['https://provider.example/*' => Http::response(['ok' => true], 200)]);
+
+        HttpLog::make(
+            provider: 'courier',
+            eventType: 'parcel_created',
+            context: HttpLogContext::forEntity(entityType: 'parcel', entityId: '42'),
+        )->post('https://provider.example/parcels', ['parcel_id' => 1]);
+
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->provider === 'courier'
+                && $job->data->eventType === 'parcel_created'
+                && $job->data->entityType === 'parcel',
+        );
+    }
+
+    public function test_make_stores_enum_cases_as_their_values(): void
+    {
+        Bus::fake();
+        Http::fake(['https://provider.example/*' => Http::response(['ok' => true], 200)]);
+
+        HttpLog::make(
+            provider: TestProvider::Delivery,
+            eventType: TestEventType::DeliveryOrderCreate,
+            context: $this->context,
+        )->post('https://provider.example/orders', ['order_id' => 1]);
+
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->provider === 'delivery'
+                && $job->data->eventType === 'delivery_order_create'
+                && $job->data->entityType === 'order',
+        );
+    }
+
+    public function test_make_takes_an_enum_that_implements_no_package_contract(): void
+    {
+        Bus::fake();
+        Http::fake(['https://provider.example/*' => Http::response(['ok' => true], 200)]);
+
+        HttpLog::make(
+            provider: PlainProvider::Courier,
+            eventType: 'parcel_created',
+            context: HttpLogContext::forEntity(entityType: PlainProvider::Courier, entityId: '42'),
+        )->post('https://provider.example/parcels', ['parcel_id' => 1]);
+
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->provider === 'courier' && $job->data->entityType === 'courier',
+        );
+    }
+
+    public function test_a_provider_given_as_a_string_gets_the_payment_redactor(): void
+    {
+        config(['http_logs.payment_provider_values' => ['bank']]);
+        Bus::fake();
+        Http::fake(['https://bank.example/*' => Http::response(['pan' => '4111111111111111'], 200)]);
+
+        HttpLog::make(provider: 'bank', eventType: 'charge', context: $this->context)
+            ->post('https://bank.example/charge', ['amount' => 100]);
+
+        // Payment bodies are not stored unless payment_body_mode says so.
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->request->body === null && $job->data->response->body === null,
+        );
+    }
+
+    public function test_log_incoming_takes_plain_strings(): void
+    {
+        Bus::fake();
+
+        HttpLog::logIncoming(
+            request: Request::create('https://example.com/callback', 'POST'),
+            provider: 'courier',
+            eventType: 'parcel_delivered',
+            context: HttpLogContext::forEntity(entityType: 'parcel', entityId: '42'),
+        );
+
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->direction === HttpDirection::Incoming
+                && $job->data->provider === 'courier'
+                && $job->data->eventType === 'parcel_delivered'
+                && $job->data->entityType === 'parcel',
+        );
     }
 
     public function test_outgoing_request_headers_are_captured_and_redacted(): void

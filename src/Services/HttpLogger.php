@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Services;
 
+use BackedEnum;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
-use Tsitsishvili\ElasticAudit\Contracts\EventTypeContract;
-use Tsitsishvili\ElasticAudit\Contracts\ProviderContract;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogContext;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\HttpLogData;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\RedactedHttpPayload;
@@ -36,8 +35,8 @@ class HttpLogger
 
     public function logIncoming(
         Request $request,
-        ProviderContract $provider,
-        EventTypeContract $eventType,
+        BackedEnum|string $provider,
+        BackedEnum|string $eventType,
         HttpLogContext $context,
         int $latencyMs = 0,
         int $httpStatusCode = 200,

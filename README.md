@@ -42,7 +42,7 @@ steps and the full configuration reference are in the [Audit Logs guide](AUDIT_L
 Publish the config files you need:
 
 ```bash
-php artisan vendor:publish --tag=elastic-audit-http       # config/http_logs.php and the enum stubs
+php artisan vendor:publish --tag=elastic-audit-http       # config/http_logs.php
 php artisan vendor:publish --tag=elastic-audit-activity   # config/activity_logs.php
 php artisan vendor:publish --tag=elastic-audit-mcp        # config/elastic_audit_mcp.php
 php artisan vendor:publish --tag=elastic-audit-config     # config/elastic_audit.php
@@ -138,7 +138,7 @@ which sees the new packages. Without a terminal (CI, Windows, `--no-interaction`
 
 ### What it sets up
 
-It publishes the config files and enum stubs and writes `.env` and `.env.example`, including `HTTP_LOGS_DRIVER` and
+It publishes the config files and writes `.env` and `.env.example`, including `HTTP_LOGS_DRIVER` and
 `ACTIVITY_LOGS_DRIVER`. Then each driver in use sets up its storage:
 
 - **Elasticsearch:** unless you pass `--no-elasticsearch`, it creates the lifecycle policy and the missing indexes. It
@@ -220,7 +220,7 @@ Published files are copies. Re-run the command with `--force` after upgrading th
 
 Guides in this repository:
 
-- [Audit Logs](AUDIT_LOGS.md): third-party HTTP logs. Installation, the configuration reference, enums, outgoing
+- [Audit Logs](AUDIT_LOGS.md): third-party HTTP logs. Installation, the configuration reference, the optional enums, outgoing
   requests and incoming callbacks, queues, the dashboard, pruning, redaction, sampling and troubleshooting. It also
   holds the storage guides: [Elasticsearch](AUDIT_LOGS.md#create-elasticsearch-index),
   [database](AUDIT_LOGS.md#database-storage) and [files](AUDIT_LOGS.md#file-storage).

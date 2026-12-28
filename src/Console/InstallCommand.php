@@ -109,7 +109,7 @@ class InstallCommand extends Command
     /** What is left to do by hand for each feature, with its guide section. Performance needs nothing. */
     private const NEXT_STEPS = [
         'activity' => 'Activity logs: add the ActivityLoggable trait to the models to log. See ACTIVITY_LOGS.md#automatic-model-logging-the-activityloggable-trait',
-        'http'     => 'HTTP logs: send outgoing calls through HttpLog::make(...), put IncomingHttpLogMiddleware on callback routes and fill in the enums in app/Enums/ElasticAudit. See AUDIT_LOGS.md#logging-outgoing-requests',
+        'http'     => 'HTTP logs: send outgoing calls through HttpLog::make(...) and put IncomingHttpLogMiddleware on callback routes. See AUDIT_LOGS.md#logging-outgoing-requests',
         'profiles' => 'PHP profiles: install the Excimer or XHProf PHP extension. See METRICS.md#php-profiles-excimer-and-xhprof',
     ];
 
@@ -792,11 +792,6 @@ class InstallCommand extends Command
         if ($before !== null) {
             $this->keepOneCopyOfEachMigration($migrations, $before);
         }
-
-        // A config file the developer already had is never edited.
-        if (in_array('http', $features, true) && ! in_array(config_path('http_logs.php'), $existed, true)) {
-            $this->pointHttpConfigAtPublishedEnums(config_path('http_logs.php'));
-        }
     }
 
     /**
@@ -833,24 +828,6 @@ class InstallCommand extends Command
     private function withoutDate(string $migration): string
     {
         return (string) preg_replace('/^\d{4}_\d{2}_\d{2}_\d{6}_/', '', $migration);
-    }
-
-    private function pointHttpConfigAtPublishedEnums(string $path): void
-    {
-        $contents = (string) file_get_contents($path);
-
-        foreach (['provider' => 'Provider', 'event_type' => 'EventType', 'entity_type' => 'EntityType'] as $key => $enum) {
-            if (is_file(app_path("Enums/ElasticAudit/{$enum}.php"))) {
-                $contents = (string) preg_replace_callback(
-                    "/('{$key}'\s*=>\s*)null\b/",
-                    fn (array $match): string => $match[1]."\\App\\Enums\\ElasticAudit\\{$enum}::class",
-                    $contents,
-                    1,
-                );
-            }
-        }
-
-        file_put_contents($path, $contents);
     }
 
     /**

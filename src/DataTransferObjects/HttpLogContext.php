@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\DataTransferObjects;
 
+use BackedEnum;
 use Illuminate\Support\Str;
-use Tsitsishvili\ElasticAudit\Contracts\EntityTypeContract;
 use Tsitsishvili\ElasticAudit\Support\PackageConfig;
 use Tsitsishvili\ElasticAudit\Support\RetentionDays;
 
 final readonly class HttpLogContext
 {
     public function __construct(
-        public EntityTypeContract $entityType,
+        public BackedEnum|string $entityType,
         public string $entityId,
         public ?string $externalId,
         public int|string|null $userId,
@@ -29,7 +29,7 @@ final readonly class HttpLogContext
     }
 
     public static function forEntity(
-        EntityTypeContract $entityType,
+        BackedEnum|string $entityType,
         string $entityId,
         ?string $externalId = null,
         int|string|null $userId = null,

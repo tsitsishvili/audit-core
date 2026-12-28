@@ -157,12 +157,9 @@ class ElasticAuditServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $featurePublishes = [
                 'elastic-audit-activity' => [__DIR__.'/../config/activity_logs.php' => config_path('activity_logs.php')],
-                'elastic-audit-http'     => [
-                    __DIR__.'/../config/http_logs.php'     => config_path('http_logs.php'),
-                    __DIR__.'/../stubs/Enums/ElasticAudit' => app_path('Enums/ElasticAudit'),
-                ],
-                'elastic-audit-mcp'     => [__DIR__.'/../config/elastic_audit_mcp.php' => config_path('elastic_audit_mcp.php')],
-                'elastic-audit-metrics' => [__DIR__.'/../config/elastic_audit_metrics.php' => config_path('elastic_audit_metrics.php')],
+                'elastic-audit-http'     => [__DIR__.'/../config/http_logs.php' => config_path('http_logs.php')],
+                'elastic-audit-mcp'      => [__DIR__.'/../config/elastic_audit_mcp.php' => config_path('elastic_audit_mcp.php')],
+                'elastic-audit-metrics'  => [__DIR__.'/../config/elastic_audit_metrics.php' => config_path('elastic_audit_metrics.php')],
             ];
 
             $corePublishes = [__DIR__.'/../config/elastic_audit.php' => config_path('elastic_audit.php')];

@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- HTTP logs need no enums. `HttpLog::make()`, `HttpLog::logIncoming()` and `HttpLogContext::forEntity()` take the
+  provider, the event type and the entity type as a plain string or a case of any backed enum, which no longer has to
+  implement `ProviderContract`, `EventTypeContract` or `EntityTypeContract`. See
+  [Providers, Event Types and Entity Types](AUDIT_LOGS.md#providers-event-types-and-entity-types).
+- `IncomingHttpLogMiddleware` logs the `third_party_provider`, `third_party_event_type` and `third_party_entity_type`
+  attributes as given when no enum is registered for them under `http_logs.enums`. It logged nothing before. A
+  registered enum still makes its attribute a closed list.
+- `http_logs.payment_provider_values` matches a provider that was passed as a plain string.
+
+### Changed
+
+- `HttpLogData::$provider` and `HttpLogData::$eventType` are strings, the value of the case that was passed, where they
+  were enum cases. Code that reads them (a custom `HttpLogStore`, a listener, a test) drops its `->value`. The
+  constructor still takes enum cases. Queued HTTP log jobs therefore no longer name the application's enum classes,
+  so a worker can run a job whichever cases its own copy of the code knows. Jobs queued before the upgrade still run.
+- `HttpLogContext::$entityType` holds what it was given, a string or an enum case.
+- `elastic-audit:health` no longer counts an unregistered HTTP enum as an error. A registered class that cannot be used
+  still is one.
+- `HttpLogManager`, `HttpLogClientFactory`, `HttpLogger` and `HttpPayloadRedactorResolver` take `BackedEnum|string`
+  where they took a contract. A subclass that overrides one of these methods widens its parameter types the same way.
+- **Upgrade:** move queue workers to the new code with or before the web processes. A worker still on the older code
+  cannot read an HTTP log job queued by this release: it lands in `failed_jobs`, and `queue:retry` recovers it once
+  the worker is updated. This covers the workers of `http_logs.queue` (`HTTP_LOGS_QUEUE`).
+
+### Removed
+
+- The enum stubs. `elastic-audit:install` and the publish tags `elastic-audit` and `elastic-audit-http` no longer
+  publish `app/Enums/ElasticAudit`, and the installer no longer points a new `config/http_logs.php` at it. An
+  application that already has those enums keeps its files and its configuration and behaves as before. An enum to
+  register is written by hand:
+  [Enums as a Closed List for Callbacks](AUDIT_LOGS.md#enums-as-a-closed-list-for-callbacks).
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

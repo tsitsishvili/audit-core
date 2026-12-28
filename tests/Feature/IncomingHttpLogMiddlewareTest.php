@@ -6,6 +6,7 @@ namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Tsitsishvili\ElasticAudit\Enums\HttpDirection;
 use Tsitsishvili\ElasticAudit\Http\Middleware\IncomingHttpLogMiddleware;
@@ -16,6 +17,7 @@ use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEntityType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestEventType;
 use Tsitsishvili\ElasticAudit\Testing\Fixtures\TestProvider;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
+use Tsitsishvili\ElasticAudit\Tests\Fixtures\PlainProvider;
 
 class IncomingHttpLogMiddlewareTest extends TestCase
 {
@@ -55,7 +57,7 @@ class IncomingHttpLogMiddlewareTest extends TestCase
 
         Bus::assertDispatched(LogHttpRequestJob::class, function (LogHttpRequestJob $job) {
             return $job->data->direction === HttpDirection::Incoming
-                && $job->data->provider === TestProvider::Delivery;
+                && $job->data->provider === 'delivery';
         });
     }
 
@@ -104,13 +106,13 @@ class IncomingHttpLogMiddlewareTest extends TestCase
         });
     }
 
-    public function test_middleware_skips_when_provider_enum_class_not_configured(): void
+    public function test_middleware_logs_the_provider_as_given_when_no_provider_enum_is_registered(): void
     {
         config(['http_logs.enums.provider' => null]);
         Bus::fake();
 
         Route::post('/_test/callback-no-provider-class', function () {
-            request()->attributes->set('third_party_provider', TestProvider::Delivery->value);
+            request()->attributes->set('third_party_provider', 'courier');
             request()->attributes->set('third_party_event_type', TestEventType::DeliveryStatusCallback->value);
 
             return response()->json(['ok' => true]);
@@ -118,7 +120,11 @@ class IncomingHttpLogMiddlewareTest extends TestCase
 
         $this->postJson('/_test/callback-no-provider-class', [])->assertOk();
 
-        Bus::assertNotDispatched(LogHttpRequestJob::class);
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->provider === 'courier'
+                && $job->data->eventType === 'delivery_status_callback',
+        );
     }
 
     public function test_middleware_skips_when_provider_enum_class_does_not_exist(): void
@@ -155,21 +161,25 @@ class IncomingHttpLogMiddlewareTest extends TestCase
         Bus::assertNotDispatched(LogHttpRequestJob::class);
     }
 
-    public function test_middleware_skips_when_event_type_enum_class_not_configured(): void
+    public function test_middleware_logs_the_event_type_as_given_when_no_event_type_enum_is_registered(): void
     {
         config(['http_logs.enums.event_type' => null]);
         Bus::fake();
 
         Route::post('/_test/callback-no-event-class', function () {
             request()->attributes->set('third_party_provider', TestProvider::Delivery->value);
-            request()->attributes->set('third_party_event_type', TestEventType::DeliveryStatusCallback->value);
+            request()->attributes->set('third_party_event_type', 'parcel_delivered');
 
             return response()->json(['ok' => true]);
         })->middleware(IncomingHttpLogMiddleware::class);
 
         $this->postJson('/_test/callback-no-event-class', [])->assertOk();
 
-        Bus::assertNotDispatched(LogHttpRequestJob::class);
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->provider === 'delivery'
+                && $job->data->eventType === 'parcel_delivered',
+        );
     }
 
     public function test_middleware_skips_when_provider_value_does_not_match_enum(): void
@@ -188,7 +198,7 @@ class IncomingHttpLogMiddlewareTest extends TestCase
         Bus::assertNotDispatched(LogHttpRequestJob::class);
     }
 
-    public function test_middleware_skips_when_entity_type_enum_class_not_configured(): void
+    public function test_middleware_logs_the_entity_type_as_given_when_no_entity_type_enum_is_registered(): void
     {
         config(['http_logs.enums.entity_type' => null]);
         Bus::fake();
@@ -196,11 +206,142 @@ class IncomingHttpLogMiddlewareTest extends TestCase
         Route::post('/_test/callback-no-entity-class', function () {
             request()->attributes->set('third_party_provider', TestProvider::Delivery->value);
             request()->attributes->set('third_party_event_type', TestEventType::DeliveryStatusCallback->value);
+            request()->attributes->set('third_party_entity_type', 'parcel');
 
             return response()->json(['ok' => true]);
         })->middleware(IncomingHttpLogMiddleware::class);
 
         $this->postJson('/_test/callback-no-entity-class', [])->assertOk();
+
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->entityType === 'parcel',
+        );
+    }
+
+    public function test_middleware_uses_the_default_entity_type_when_none_is_set_and_no_enum_is_registered(): void
+    {
+        config(['http_logs.enums.entity_type' => null, 'http_logs.enums.entity_type_default' => 'unknown']);
+        Bus::fake();
+
+        Route::post('/_test/callback-default-entity', function () {
+            request()->attributes->set('third_party_provider', TestProvider::Delivery->value);
+            request()->attributes->set('third_party_event_type', TestEventType::DeliveryStatusCallback->value);
+
+            return response()->json(['ok' => true]);
+        })->middleware(IncomingHttpLogMiddleware::class);
+
+        $this->postJson('/_test/callback-default-entity', [])->assertOk();
+
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->entityType === 'unknown',
+        );
+    }
+
+    public function test_middleware_logs_plain_strings_with_no_enums_registered(): void
+    {
+        $this->registerNoEnums();
+        Bus::fake();
+
+        Route::post('/_test/callback-no-enums', function () {
+            request()->attributes->set('third_party_provider', 'courier');
+            request()->attributes->set('third_party_event_type', 'parcel_delivered');
+            request()->attributes->set('third_party_entity_type', 'parcel');
+            request()->attributes->set('third_party_entity_id', '7');
+
+            return response()->json(['ok' => true]);
+        })->middleware(IncomingHttpLogMiddleware::class);
+
+        $this->postJson('/_test/callback-no-enums', [])->assertOk();
+
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->direction === HttpDirection::Incoming
+                && $job->data->provider === 'courier'
+                && $job->data->eventType === 'parcel_delivered'
+                && $job->data->entityType === 'parcel'
+                && $job->data->entityId === '7',
+        );
+    }
+
+    /** @return array<string, array{mixed, string}> */
+    public static function attributeValuesLoggedWithoutAnEnum(): array
+    {
+        return [
+            'integer'   => [7, '7'],
+            'enum case' => [PlainProvider::Courier, 'courier'],
+        ];
+    }
+
+    #[DataProvider('attributeValuesLoggedWithoutAnEnum')]
+    public function test_middleware_logs_a_scalar_or_enum_attribute_as_a_string_with_no_enums_registered(mixed $provider, string $logged): void
+    {
+        $this->registerNoEnums();
+        Bus::fake();
+
+        Route::post('/_test/callback-no-enums', function () use ($provider) {
+            request()->attributes->set('third_party_provider', $provider);
+            request()->attributes->set('third_party_event_type', 'parcel_delivered');
+
+            return response()->json(['ok' => true]);
+        })->middleware(IncomingHttpLogMiddleware::class);
+
+        $this->postJson('/_test/callback-no-enums', [])->assertOk();
+
+        Bus::assertDispatched(
+            LogHttpRequestJob::class,
+            fn (LogHttpRequestJob $job): bool => $job->data->provider === $logged && $job->data->entityType === 'none',
+        );
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function attributeValuesNeverLogged(): array
+    {
+        return [
+            'absent'       => [null],
+            'empty string' => [''],
+            'only spaces'  => ['   '],
+            'array'        => [['courier']],
+            'float'        => [1.5],
+            'boolean'      => [true],
+            'object'       => [new \stdClass],
+        ];
+    }
+
+    /**
+     * A route without the provider attribute is not a third-party callback, with or without enums.
+     */
+    #[DataProvider('attributeValuesNeverLogged')]
+    public function test_middleware_skips_an_unusable_provider_attribute_with_no_enums_registered(mixed $provider): void
+    {
+        $this->registerNoEnums();
+        Bus::fake();
+
+        Route::post('/_test/callback-no-enums', function () use ($provider) {
+            request()->attributes->set('third_party_provider', $provider);
+            request()->attributes->set('third_party_event_type', 'parcel_delivered');
+
+            return response()->json(['ok' => true]);
+        })->middleware(IncomingHttpLogMiddleware::class);
+
+        $this->postJson('/_test/callback-no-enums', [])->assertOk();
+
+        Bus::assertNotDispatched(LogHttpRequestJob::class);
+    }
+
+    public function test_middleware_skips_a_missing_event_type_with_no_enums_registered(): void
+    {
+        $this->registerNoEnums();
+        Bus::fake();
+
+        Route::post('/_test/callback-no-enums', function () {
+            request()->attributes->set('third_party_provider', 'courier');
+
+            return response()->json(['ok' => true]);
+        })->middleware(IncomingHttpLogMiddleware::class);
+
+        $this->postJson('/_test/callback-no-enums', [])->assertOk();
 
         Bus::assertNotDispatched(LogHttpRequestJob::class);
     }
@@ -550,5 +691,14 @@ class IncomingHttpLogMiddlewareTest extends TestCase
             fn (LogHttpRequestJob $job): bool => $job->data->httpStatusCode === 422
                 && $job->data->success === false,
         );
+    }
+
+    private function registerNoEnums(): void
+    {
+        config([
+            'http_logs.enums.provider'    => null,
+            'http_logs.enums.event_type'  => null,
+            'http_logs.enums.entity_type' => null,
+        ]);
     }
 }

@@ -46,13 +46,14 @@ interface MetricsStore
     public function functions(array $filters, int $size = 10): array;
 
     /**
-     * Per-function statistics for the window, compared with the window before it.
+     * Per-function statistics for the window, compared with the window before it. A trend point's `p75_ms` is
+     * null when the store does not compute a percentile per bucket.
      *
      * @param  array<string, string>  $filters
      * @param  self::SORT_*  $sort
      * @return list<array{
      *     key: string, count: int, avg_ms: float, p75_ms: float, p95_ms: float, max_ms: float,
-     *     total_ms: float, self_ms: float, trend: list<array{at: string, p75_ms: float, count: int}>,
+     *     total_ms: float, self_ms: float, trend: list<array{at: string, p75_ms: ?float, count: int}>,
      *     exact: bool, baseline_count: int, baseline_avg_ms: ?float, delta_ms: ?float,
      *     delta_pct: ?float, status: string
      * }>

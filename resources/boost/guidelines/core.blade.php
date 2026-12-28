@@ -28,8 +28,10 @@ logs and activity logs are independent subsystems with separate configuration, q
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent setup and single-request verbs remain available. Do not
   use Laravel `pool()` / `batch()` for audited calls because they create separate requests without this middleware.
-- Pass existing backed enum cases implementing `ProviderContract`, `EventTypeContract`, and `EntityTypeContract` to
-  HTTP logging APIs. Inspect the consuming application's registered enum classes and never invent enum cases.
+- HTTP logging APIs take the provider, event type, and entity type as a plain string or a case of any backed enum; no
+  enum has to exist or be registered. Reuse the values and enums the application already logs, inspect the classes
+  registered under `http_logs.enums` (a closed list for the callback middleware), and never invent a second spelling
+  or an enum case for a value it already has.
 - For incoming callbacks, use `IncomingHttpLogMiddleware` and set `third_party_*` request attributes from trusted
   application code. Never derive provider, event, or entity types from user-controlled request input.
 - Use `ActivityLog::record(...)` for explicit domain events and `ActivityLoggable` for automatic Eloquent lifecycle

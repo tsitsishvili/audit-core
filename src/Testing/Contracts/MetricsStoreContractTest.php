@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tsitsishvili\ElasticAudit\Testing\Contracts;
 
 use Carbon\CarbonImmutable;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\MetricData;
@@ -227,6 +228,68 @@ abstract class MetricsStoreContractTest extends TestCase
         foreach ($steady['trend'] as $point) {
             $this->assertContains(get_debug_type($point['p75_ms']), ['null', 'float']);
         }
+    }
+
+    /**
+     * @param  list<string>  $expected  the functions from first to last
+     */
+    #[DataProvider('everyFunctionSort')]
+    public function test_function_statistics_are_sorted_before_they_are_cut_to_size(string $sort, array $expected): void
+    {
+        $at    = '2026-12-16T10:15:00.000Z';
+        $calls = fn (string $name, int $count, float $durationMs, float $selfMs): array => array_map(
+            fn (): MetricData => $this->functionSpan($name, $at, $durationMs, $selfMs),
+            range(1, $count),
+        );
+
+        // Equal durations per function leave a store that approximates percentiles nothing to approximate between.
+        $this->writeAll(
+            ...$calls('steady', 4, 50.0, 1.0),
+            ...$calls('spike', 1, 90.0, 30.0),
+            ...$calls('frequent', 8, 20.0, 5.0),
+        );
+
+        $keys = fn (int $size): array => array_column($this->store()->functionStatistics([], size: $size, sort: $sort), 'key');
+
+        $this->assertSame($expected, $keys(3));
+        $this->assertSame(array_slice($expected, 0, 2), $keys(2));
+    }
+
+    /**
+     * @return array<string, array{string, list<string>}>
+     */
+    public static function everyFunctionSort(): array
+    {
+        return [
+            'self'    => [MetricsStore::SORT_SELF, ['frequent', 'spike', 'steady']],      // 40, 30 and 4 ms
+            'total'   => [MetricsStore::SORT_TOTAL, ['steady', 'frequent', 'spike']],     // 200, 160 and 90 ms
+            'average' => [MetricsStore::SORT_AVERAGE, ['spike', 'steady', 'frequent']],   // 90, 50 and 20 ms
+            'p95'     => [MetricsStore::SORT_P95, ['spike', 'steady', 'frequent']],       // 90, 50 and 20 ms
+            'calls'   => [MetricsStore::SORT_CALLS, ['frequent', 'steady', 'spike']],     // 8, 4 and 1
+        ];
+    }
+
+    public function test_a_function_just_outside_one_windows_top_is_neither_new_nor_gone(): void
+    {
+        // Both functions run in both windows, and each window's top one is the other's second.
+        $this->writeAll(
+            $this->functionSpan('climbed', '2026-12-16T09:30:00.000Z', 10.0),
+            $this->functionSpan('dropped', '2026-12-16T09:30:00.000Z', 100.0),
+            $this->functionSpan('climbed', '2026-12-16T10:30:00.000Z', 100.0),
+            $this->functionSpan('dropped', '2026-12-16T10:30:00.000Z', 10.0),
+        );
+
+        $rows = $this->store()->functionStatistics([
+            'from'     => '2026-12-16T10:00:00+00:00',
+            'to'       => '2026-12-16T11:00:00+00:00',
+            'timezone' => 'UTC',
+            'interval' => '1h',
+        ], size: 1, minimumCalls: 1, sort: MetricsStore::SORT_TOTAL);
+
+        // `climbed` ran before, so it is not new; `dropped` still runs, so it is not listed as gone.
+        $this->assertSame(['climbed' => 'regressed'], array_column($rows, 'status', 'key'));
+        $this->assertSame(1, $rows[0]['baseline_count']);
+        $this->assertSame(10.0, $rows[0]['baseline_avg_ms']);
     }
 
     public function test_function_statistics_of_an_open_window_have_no_comparison(): void

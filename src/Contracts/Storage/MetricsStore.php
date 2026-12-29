@@ -46,8 +46,11 @@ interface MetricsStore
     public function functions(array $filters, int $size = 10): array;
 
     /**
-     * Per-function statistics for the window, compared with the window before it. A trend point's `p75_ms` is
-     * null when the store does not compute a percentile per bucket.
+     * Per-function statistics for the window, compared with the window before it.
+     *
+     * A trend point's `at` is the start of its bucket, an ISO 8601 instant whose exact format is the store's. Its
+     * `p75_ms` is null when the store computes no percentile per bucket, and may be null when the bucket has no calls:
+     * one store returns null there, another 0.0.
      *
      * @param  array<string, string>  $filters
      * @param  self::SORT_*  $sort

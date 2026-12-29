@@ -64,7 +64,7 @@ class InstallCommandFetchTest extends TestCase
         $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])->assertExitCode(0);
 
         $this->assertSame([[['tsitsishvili/elastic-audit'], 'global']], $this->composer()->runs);
-        $this->assertSame([[['--metrics', '--after-fetch=options'], false]], $this->secondRun()->runs);
+        $this->assertSame([[['--metrics', '--metrics-driver=elasticsearch', '--after-fetch=options'], false]], $this->secondRun()->runs);
     }
 
     public function test_another_metrics_driver_without_a_store_fails_as_before(): void
@@ -72,7 +72,75 @@ class InstallCommandFetchTest extends TestCase
         config(['elastic_audit_metrics.driver' => 'memory']);
 
         $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])
-            ->expectsOutput('Performance and PHP profiles need a metrics store. Install one with composer require tsitsishvili/elastic-audit, or leave out --metrics and --profiles.')
+            ->expectsOutput('Performance and PHP profiles need a metrics store, and nothing provides one for the [memory] storage driver. Name a storage with --metrics-driver, or leave out --metrics and --profiles.')
+            ->assertExitCode(1);
+
+        $this->assertSame([], $this->composer()->runs);
+    }
+
+    public function test_the_metrics_driver_option_fetches_its_package(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--metrics-driver' => 'database', '--no-interaction' => true])
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/audit-database'], 'global']], $this->composer()->runs);
+        $this->assertSame([[['--metrics', '--metrics-driver=database', '--after-fetch=options'], false]], $this->secondRun()->runs);
+    }
+
+    public function test_without_a_storage_the_set_metrics_driver_is_fetched(): void
+    {
+        config(['elastic_audit_metrics.driver' => 'file']);
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+    }
+
+    public function test_an_installed_storage_too_old_for_performance_is_required_again(): void
+    {
+        $this->useInstallers(new StandInInstaller('database', 'Database'));
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])
+            ->doesntExpectOutputToContain('tsitsishvili/elastic-audit')
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/audit-database'], 'global']], $this->composer()->runs);
+        $this->assertSame([[['--metrics', '--metrics-driver=database', '--after-fetch=options'], false]], $this->secondRun()->runs);
+    }
+
+    public function test_between_storages_too_old_for_performance_the_one_the_logs_use_is_required_again(): void
+    {
+        $this->useInstallers(new StandInInstaller('database', 'Database'), new StandInInstaller('file', 'Log files'));
+
+        // An unexpected question fails the test.
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--activity-driver' => 'file', '--metrics' => true, '--no-interaction' => true])
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+    }
+
+    public function test_a_second_run_fails_when_the_storage_still_cannot_hold_performance(): void
+    {
+        $this->useInstallers(new StandInInstaller('database', 'Database'));
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--metrics-driver' => 'database', '--after-fetch' => 'options', '--no-interaction' => true])
+            ->expectsOutputToContain('tsitsishvili/audit-database is installed, but this version cannot store performance data.')
+            ->doesntExpectOutputToContain('Installed but not loaded')
+            ->assertExitCode(1);
+
+        $this->assertSame([], $this->composer()->runs);
+        $this->assertSame(self::UNTOUCHED, file_get_contents($this->directory.'/.env'));
+    }
+
+    public function test_an_unknown_metrics_driver_option_fails(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--metrics-driver' => 'nope', '--no-interaction' => true])
+            ->expectsOutput('Unknown storage driver [nope] for Performance. Available: elasticsearch, database, file.')
             ->assertExitCode(1);
 
         $this->assertSame([], $this->composer()->runs);

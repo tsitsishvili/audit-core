@@ -13,21 +13,17 @@ class RequiredPackagesTest extends TestCase
     {
         $this->assertSame(
             ['tsitsishvili/elastic-audit', 'tsitsishvili/audit-file'],
-            RequiredPackages::for(['file', 'elasticsearch', 'file', 'database', 'redis'], ['database'], false, false),
+            RequiredPackages::for(['file', 'elasticsearch', 'file', 'database', 'redis'], ['database'], false),
         );
-        $this->assertSame([], RequiredPackages::for(['database'], ['database'], false, false));
+        $this->assertSame([], RequiredPackages::for(['database'], ['database'], false));
     }
 
-    public function test_feature_packages_follow_and_never_repeat_a_storage_package(): void
+    public function test_the_mcp_package_follows_the_storage_packages(): void
     {
         $this->assertSame(
             ['tsitsishvili/elastic-audit', 'laravel/mcp:^1.3'],
-            RequiredPackages::for(['elasticsearch'], [], true, true),
+            RequiredPackages::for(['elasticsearch'], [], true),
         );
-        $this->assertSame(
-            ['tsitsishvili/audit-file', 'tsitsishvili/elastic-audit'],
-            RequiredPackages::for(['file'], [], true, false),
-        );
-        $this->assertSame(['laravel/mcp:^1.3'], RequiredPackages::for([], [], false, true));
+        $this->assertSame(['laravel/mcp:^1.3'], RequiredPackages::for([], [], true));
     }
 }

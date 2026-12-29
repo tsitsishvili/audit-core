@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Tsitsishvili\ElasticAudit\Console\InstallCommand;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryMetricsStore;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 use Tsitsishvili\ElasticAudit\Tests\Feature\Concerns\InstallSandbox;
@@ -18,6 +19,8 @@ class InstallCommandTest extends TestCase
     use InstallSandbox;
 
     private const ACTIVITY_STORAGE = 'Where should activity logs be stored?';
+
+    private const PERFORMANCE_STORAGE = 'Where should performance data be stored?';
 
     private const STORAGE_CHOICES = ['elasticsearch' => 'Elasticsearch', 'database' => 'Database'];
 
@@ -165,6 +168,215 @@ class InstallCommandTest extends TestCase
         $this->assertSame([['metrics']], $elasticsearch->setUps);
         $this->assertSame([['activity']], $database->setUps);
         $this->assertSame(1, $runs, 'one health report after both storages, not one per storage');
+    }
+
+    public function test_performance_goes_to_the_one_installed_storage_without_a_question(): void
+    {
+        $this->skipWithoutEnvWriter();
+        [$database] = $this->useInstallers(new StandInInstaller('database', 'Database'));
+        $this->holdPerformance('database');
+
+        // An unexpected question fails the test.
+        $this->artisan('elastic-audit:install', ['--metrics' => true])->assertSuccessful();
+
+        $this->assertSame('true', $this->env('.env')['ELASTIC_AUDIT_METRICS_ENABLED']);
+        $this->assertSame('database', $this->env('.env')['ELASTIC_AUDIT_METRICS_DRIVER']);
+        $this->assertSame([['metrics']], $database->setUps);
+        $this->assertSame([], $this->composer()->runs);
+    }
+
+    public function test_performance_asks_where_when_two_storages_can_hold_it(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useStandIns();
+        $this->holdPerformance('elasticsearch', 'database');
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true])
+            ->expectsChoice(self::PERFORMANCE_STORAGE, 'elasticsearch', self::STORAGE_CHOICES)
+            ->assertSuccessful();
+
+        $this->assertSame('elasticsearch', $this->env('.env')['ELASTIC_AUDIT_METRICS_DRIVER']);
+    }
+
+    public function test_performance_defaults_to_where_the_logs_go(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useStandIns();
+        $this->holdPerformance('elasticsearch', 'database');
+        $this->storeActivityInDatabase();
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])->assertSuccessful();
+
+        $this->assertSame('database', $this->env('.env')['ELASTIC_AUDIT_METRICS_DRIVER']);
+    }
+
+    public function test_performance_follows_the_storage_chosen_for_the_logs_in_the_same_run(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useInstallers(new StandInInstaller('elasticsearch', 'Elasticsearch'), new StandInInstaller('file', 'Log files'));
+        $this->holdPerformance('elasticsearch', 'file');
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--metrics' => true, '--activity-driver' => 'file', '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertSame('file', $this->env('.env')['ELASTIC_AUDIT_METRICS_DRIVER']);
+    }
+
+    public function test_a_set_metrics_driver_is_the_default(): void
+    {
+        $this->skipWithoutEnvWriter();
+        config(['elastic_audit_metrics.driver' => 'elasticsearch']);
+        $this->useStandIns();
+        $this->holdPerformance('elasticsearch', 'database');
+        $this->storeActivityInDatabase();
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--no-interaction' => true])->assertSuccessful();
+
+        $this->assertSame('elasticsearch', $this->env('.env')['ELASTIC_AUDIT_METRICS_DRIVER']);
+    }
+
+    public function test_the_default_for_performance_skips_a_storage_named_by_storage(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useInstallers(new StandInInstaller('database', 'Database'), new StandInInstaller('file', 'Log files'));
+        $this->holdPerformance('database', 'file');
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--storage' => ['database'], '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertSame('file', $this->env('.env')['ELASTIC_AUDIT_METRICS_DRIVER']);
+    }
+
+    public function test_all_never_puts_performance_in_a_storage_named_by_storage(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useStandIns();
+        $this->holdPerformance('elasticsearch', 'database');
+
+        $this->artisan('elastic-audit:install', ['--all' => true, '--storage' => ['elasticsearch'], '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertSame('database', $this->env('.env')['ELASTIC_AUDIT_METRICS_DRIVER']);
+    }
+
+    public function test_all_leaves_performance_out_when_no_installed_storage_can_hold_it(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useInstallers(new StandInInstaller('database', 'Database'));
+
+        $this->artisan('elastic-audit:install', ['--all' => true, '--no-interaction' => true])
+            ->doesntExpectOutputToContain('--metrics-driver')
+            ->assertSuccessful();
+
+        $this->assertSame([], $this->composer()->runs);
+        $this->assertArrayNotHasKey('ELASTIC_AUDIT_METRICS_ENABLED', $this->env('.env'));
+    }
+
+    public function test_all_with_a_metrics_driver_that_cannot_be_used_says_so(): void
+    {
+        $this->skipWithoutEnvWriter();
+        [$database] = $this->useInstallers(new StandInInstaller('database', 'Database'));
+
+        $this->artisan('elastic-audit:install', ['--all' => true, '--metrics-driver' => 'database', '--no-interaction' => true])
+            ->expectsOutput('--metrics-driver was not used, because --all leaves Performance out here. Add --metrics to set Performance up.')
+            ->assertSuccessful();
+
+        $this->assertSame([], $this->composer()->runs);
+        $this->assertSame([['activity', 'http']], $database->setUps);
+        $this->assertArrayNotHasKey('ELASTIC_AUDIT_METRICS_ENABLED', $this->env('.env'));
+        $this->assertArrayNotHasKey('ELASTIC_AUDIT_METRICS_DRIVER', $this->env('.env'));
+    }
+
+    public function test_all_honours_the_metrics_driver_when_performance_is_included(): void
+    {
+        $this->useInstallers(new StandInInstaller('elasticsearch', 'Elasticsearch'));
+        $this->holdPerformance('elasticsearch');
+
+        $this->artisan('elastic-audit:install', ['--all' => true, '--metrics-driver' => 'file', '--no-interaction' => true])
+            ->doesntExpectOutputToContain('--metrics-driver was not used')
+            ->assertSuccessful();
+
+        $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+    }
+
+    public function test_performance_follows_a_log_storage_that_is_fetched_in_the_same_run(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--activity-driver' => 'database', '--metrics' => true, '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertSame([[['tsitsishvili/audit-database'], 'global']], $this->composer()->runs);
+        $this->assertContains('--metrics-driver=database', $this->secondRun()->runs[0][0]);
+    }
+
+    public function test_a_named_log_storage_leaves_no_storage_question_for_performance(): void
+    {
+        $this->useInstallers();
+
+        // An unexpected question fails the test.
+        $this->artisan('elastic-audit:install', ['--activity' => true, '--activity-driver' => 'database', '--metrics' => true])
+            ->assertSuccessful();
+
+        $this->assertSame([[['tsitsishvili/audit-database'], 'global']], $this->composer()->runs);
+    }
+
+    public function test_a_stale_storage_is_not_offered_beside_one_that_can_hold_performance(): void
+    {
+        $this->skipWithoutEnvWriter();
+        $this->useStandIns();
+        $this->holdPerformance('elasticsearch');
+
+        // An unexpected question fails the test.
+        $this->artisan('elastic-audit:install', ['--metrics' => true])->assertSuccessful();
+
+        $this->assertSame('elasticsearch', $this->env('.env')['ELASTIC_AUDIT_METRICS_DRIVER']);
+        $this->assertSame([], $this->composer()->runs);
+    }
+
+    public function test_the_metrics_driver_option_overrides_a_set_driver_without_a_store(): void
+    {
+        config(['elastic_audit_metrics.driver' => 'memory']);
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--metrics-driver' => 'database', '--no-interaction' => true])
+            ->assertSuccessful();
+
+        $this->assertSame([[['tsitsishvili/audit-database'], 'global']], $this->composer()->runs);
+    }
+
+    public function test_a_metrics_driver_outside_the_catalog_without_a_store_fails(): void
+    {
+        $this->useInstallers(new StandInInstaller('custom', 'Custom'));
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true, '--metrics-driver' => 'custom', '--no-interaction' => true])
+            ->expectsOutput('The [custom] storage driver cannot store performance data. Name another storage with --metrics-driver, or leave out --metrics and --profiles.')
+            ->assertExitCode(1);
+
+        $this->assertSame([], $this->composer()->runs);
+        $this->assertSame("APP_NAME=shop\n", file_get_contents($this->directory.'/.env'));
+    }
+
+    public function test_an_applications_own_metrics_store_is_left_alone(): void
+    {
+        $this->skipWithoutEnvWriter();
+        config(['elastic_audit_metrics.driver' => 'memory']);
+        [$database] = $this->useInstallers(new StandInInstaller('database', 'Database'));
+        $this->holdPerformance('memory');
+
+        // An unexpected question fails the test.
+        $this->artisan('elastic-audit:install', ['--metrics' => true])->assertSuccessful();
+
+        $this->assertSame('true', $this->env('.env')['ELASTIC_AUDIT_METRICS_ENABLED']);
+        $this->assertArrayNotHasKey('ELASTIC_AUDIT_METRICS_DRIVER', $this->env('.env'));
+        $this->assertSame([], $database->setUps);
+        $this->assertSame([], $this->composer()->runs);
+    }
+
+    private function storeActivityInDatabase(): void
+    {
+        config(['activity_logs.driver' => 'database']);
+        $this->app->make(AuditStores::class)->extend(AuditStores::ACTIVITY, 'database', static fn (): InMemoryActivityLogStore => new InMemoryActivityLogStore);
     }
 
     /**

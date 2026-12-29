@@ -12,8 +12,10 @@ use ReflectionProperty;
 use Tsitsishvili\ElasticAudit\Console\Install\ComposerRequire;
 use Tsitsishvili\ElasticAudit\Console\Install\SecondRun;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\StorageInstaller;
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Testing\FakeComposerRequire;
 use Tsitsishvili\ElasticAudit\Testing\FakeSecondRun;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryMetricsStore;
 
 /**
  * Runs the install command against an application in a temporary directory, with the storage installers a test names.
@@ -67,6 +69,14 @@ trait InstallSandbox
         $tags->setValue($this->app, $all);
 
         return $installers;
+    }
+
+    /** Register a metrics store for each driver, as a driver package that can hold performance data does. */
+    protected function holdPerformance(string ...$drivers): void
+    {
+        foreach ($drivers as $driver) {
+            $this->app->make(AuditStores::class)->extend(AuditStores::METRICS, $driver, static fn (): InMemoryMetricsStore => new InMemoryMetricsStore);
+        }
     }
 
     /** @return array<string, string|null> */

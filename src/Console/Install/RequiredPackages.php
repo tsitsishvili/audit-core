@@ -13,10 +13,10 @@ final class RequiredPackages
 {
     /**
      * @param  list<string>  $storages  drivers the run needs
-     * @param  list<string>  $installed  drivers with a registered installer
-     * @return list<string> table storages first, in table order, then the metrics package, then the MCP package
+     * @param  list<string>  $installed  drivers whose package need not be required
+     * @return list<string> table storages first, in table order, then the MCP package
      */
-    public static function for(array $storages, array $installed, bool $metricsStoreMissing, bool $mcpMissing): array
+    public static function for(array $storages, array $installed, bool $mcpMissing): array
     {
         $packages = [];
 
@@ -26,24 +26,10 @@ final class RequiredPackages
             }
         }
 
-        if ($metricsStoreMissing) {
-            self::add($packages, StorageCatalog::METRICS_PACKAGE);
-        }
-
         if ($mcpMissing) {
-            self::add($packages, StorageCatalog::MCP_PACKAGE);
+            $packages[] = StorageCatalog::MCP_PACKAGE;
         }
 
         return $packages;
-    }
-
-    /**
-     * @param  list<string>  $packages
-     */
-    private static function add(array &$packages, string $package): void
-    {
-        if (! in_array($package, $packages, true)) {
-            $packages[] = $package;
-        }
     }
 }

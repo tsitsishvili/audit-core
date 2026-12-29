@@ -694,20 +694,21 @@ class InstallCommand extends Command
     }
 
     /**
-     * The configured driver, else the one chosen in this run for the activity logs, else for the HTTP logs, else the one
-     * in use without a setting, else Elasticsearch, else the first candidate. As for the logs, a storage named by
+     * The configured driver, else the activity logs', else the HTTP logs', else the one in use without a setting, else
+     * Elasticsearch, else the first candidate. That is the order at run time, so a run that moves only the HTTP logs
+     * does not move performance data kept with the activity logs. As for the logs, a storage named by
      * --storage is meant for another environment, so it is a default only when it is installed and in use already, when a
      * log uses it in this one, or when nothing else is left.
      *
      * @param  non-empty-list<string>  $candidates
      * @param  array<string, StorageInstaller>  $installers
-     * @param  array<string, string>  $logDrivers  per chosen log feature, its storage driver, activity logs first
+     * @param  array<string, string>  $logDrivers  per chosen log feature, its storage driver
      */
     private function defaultMetricsDriver(array $candidates, array $installers, array $logDrivers): string
     {
         $free = array_values(array_diff($candidates, $this->option('storage')));
 
-        foreach ([$this->configuredMetricsDriver(), ...array_values($logDrivers), $this->metricsDriver()] as $driver) {
+        foreach ([$this->configuredMetricsDriver(), ...$this->logStorages($logDrivers), $this->metricsDriver()] as $driver) {
             $inUse = isset($installers[(string) $driver]) || in_array($driver, $logDrivers, true);
 
             if ($driver !== null && in_array($driver, $inUse ? $candidates : $free, true)) {
@@ -716,6 +717,30 @@ class InstallCommand extends Command
         }
 
         return in_array(self::ELASTICSEARCH, $free, true) ? self::ELASTICSEARCH : ($free[0] ?? $candidates[0]);
+    }
+
+    /**
+     * Where the logs go after this run, activity logs first: the driver chosen in it, else the one a log uses now. An
+     * unset log reads as Elasticsearch, so that one counts only when its store is registered.
+     *
+     * @param  array<string, string>  $logDrivers  per chosen log feature, its storage driver
+     * @return list<string>
+     */
+    private function logStorages(array $logDrivers): array
+    {
+        $stores  = $this->laravel->make(AuditStores::class);
+        $drivers = [];
+
+        foreach (self::CHOSEN_STORAGE as $feature => ['subsystem' => $subsystem]) {
+            $current = $stores->driver($subsystem);
+            $driver  = $logDrivers[$feature] ?? ($stores->has($subsystem, $current) ? $current : null);
+
+            if ($driver !== null) {
+                $drivers[] = $driver;
+            }
+        }
+
+        return $drivers;
     }
 
     /**
@@ -1155,8 +1180,8 @@ class InstallCommand extends Command
     {
         return array_map(
             fn (string $driver): string => "{$this->storageLabel($driver, $installers)} is installed but not used in "
-                .'this environment: where it is wanted, set HTTP_LOGS_DRIVER or ACTIVITY_LOGS_DRIVER to '
-                ."{$driver} and run php artisan elastic-audit:install.",
+                .'this environment: where it is wanted, set HTTP_LOGS_DRIVER, ACTIVITY_LOGS_DRIVER or '
+                ."ELASTIC_AUDIT_METRICS_DRIVER to {$driver} and run php artisan elastic-audit:install.",
             $drivers,
         );
     }

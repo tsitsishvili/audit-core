@@ -190,7 +190,7 @@ class InstallCommandFetchTest extends TestCase
             ->assertExitCode(0);
 
         $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
-        $this->assertSame([[['--http', '--http-driver=file', '--after-fetch=options'], false]], $this->secondRun()->runs);
+        $this->assertSame([[['--http', '--http-driver=file', '--storage=file', '--after-fetch=options'], false]], $this->secondRun()->runs);
     }
 
     public function test_a_driver_option_for_a_feature_that_is_not_chosen_fetches_nothing(): void
@@ -371,7 +371,7 @@ class InstallCommandFetchTest extends TestCase
             ->expectsQuestion('Which storage do you want to install?', ['database'])
             ->assertExitCode(0);
 
-        $this->assertSame([[['--http', '--http-driver=database', '--after-fetch=options'], true]], $this->secondRun()->runs);
+        $this->assertSame([[['--http', '--http-driver=database', '--storage=database', '--after-fetch=options'], true]], $this->secondRun()->runs);
     }
 
     public function test_all_leaves_performance_off_when_storage_names_its_storage(): void

@@ -195,10 +195,6 @@ class InstallCommand extends Command
             return self::FAILURE;
         }
 
-        if ($this->option('all') && $this->option('metrics-driver') !== null && ! in_array('metrics', $features, true)) {
-            $this->warn('--metrics-driver was not used, because --all leaves Performance out here. Add --metrics to set Performance up.');
-        }
-
         $extra    = $this->extraStorages($drivers, $storages, $installers);
         $packages = $this->missingPackages($this->namedFeatures($features, $checklist), $drivers, $extra, $installers);
 
@@ -218,7 +214,7 @@ class InstallCommand extends Command
 
             return $this->fetch(
                 $packages,
-                $this->secondRunArguments($features, $drivers, $extra, $checklist),
+                $this->secondRunArguments($features, $drivers, $extra, $installers, $checklist),
             );
         }
 
@@ -387,14 +383,15 @@ class InstallCommand extends Command
     }
 
     /**
-     * Whether --all sets the feature up. Performance and PHP profiles only when a storage that is installed already can
-     * hold them, not counting one that --storage names, because that storage is meant for another environment.
+     * Whether --all sets the feature up. Performance and PHP profiles only when --metrics-driver names their storage or
+     * when one that is installed already can hold them, not counting a storage that --storage names, because that is
+     * meant for another environment.
      *
      * @param  array<string, StorageInstaller>  $installers
      */
     private function allIncludes(string $feature, array $installers): bool
     {
-        if (! in_array($feature, self::METRICS_FEATURES, true)) {
+        if (! in_array($feature, self::METRICS_FEATURES, true) || $this->option(self::METRICS_STORAGE['option']) !== null) {
             return true;
         }
 
@@ -404,7 +401,7 @@ class InstallCommand extends Command
         return array_filter($drivers, $this->holdsPerformance(...)) !== [];
     }
 
-    /** Whether only --all asks for Performance, which then fetches nothing by itself. */
+    /** Whether --all alone asks for Performance, which fetches nothing for it unless --metrics-driver is given. */
     private function performanceOnlyByAll(): bool
     {
         return $this->option('all') && ! $this->option('metrics') && ! $this->option('profiles');
@@ -627,8 +624,8 @@ class InstallCommand extends Command
     /**
      * The storage for performance data: the option, else a storage that can hold it now or is fetched in this run, asked
      * for when there are several and the run is interactive, else an installed storage that has to be updated first. With
-     * no storage at all, the configured one, else Elasticsearch. Null when Performance is not chosen, and when a store
-     * of the application's own holds the data, which is left alone.
+     * no storage at all, the configured one, else the logs', else Elasticsearch. Null when Performance is not chosen, and
+     * when a store of the application's own holds the data, which is left alone.
      *
      * @param  list<string>  $features
      * @param  list<string>  $storages  the available drivers
@@ -674,7 +671,26 @@ class InstallCommand extends Command
 
         $configured = $this->configuredMetricsDriver();
 
-        return $configured !== null && StorageCatalog::has($configured) ? $configured : self::ELASTICSEARCH;
+        return $configured !== null && StorageCatalog::has($configured) ? $configured : $this->configuredLogStorage();
+    }
+
+    /**
+     * The storage the activity logs, else the HTTP logs, are set to although it is not installed, else Elasticsearch.
+     * An unset log reads as Elasticsearch, so that says nothing about where the logs go.
+     */
+    private function configuredLogStorage(): string
+    {
+        $stores = $this->laravel->make(AuditStores::class);
+
+        foreach (self::CHOSEN_STORAGE as ['subsystem' => $subsystem]) {
+            $driver = $stores->driver($subsystem);
+
+            if ($driver !== self::ELASTICSEARCH && StorageCatalog::has($driver)) {
+                return $driver;
+            }
+        }
+
+        return self::ELASTICSEARCH;
     }
 
     /**
@@ -817,15 +833,17 @@ class InstallCommand extends Command
     }
 
     /**
-     * This run's answers as options, for the run that finishes the setup.
+     * This run's answers as options, for the run that finishes the setup. Every --storage value is among them, also one
+     * that a feature uses: without it, the second run could make that storage the default for something else.
      *
      * @param  list<string>  $features
      * @param  array<string, string>  $drivers  per feature, its storage driver
      * @param  list<string>  $extraStorages  storages to install that no chosen feature uses
+     * @param  array<string, StorageInstaller>  $installers
      * @param  bool  $checklist  whether the features came from the checklist
      * @return list<string>
      */
-    private function secondRunArguments(array $features, array $drivers, array $extraStorages, bool $checklist): array
+    private function secondRunArguments(array $features, array $drivers, array $extraStorages, array $installers, bool $checklist): array
     {
         $arguments = array_map(
             fn (string $option): string => "--{$option}",
@@ -838,12 +856,14 @@ class InstallCommand extends Command
             }
         }
 
+        $storages = array_intersect($this->knownDrivers($installers), [...$this->option('storage'), ...$extraStorages]);
+
         // Decides which .env file the second run reads and writes.
         $environment = (string) $this->option('env');
 
         return [
             ...$arguments,
-            ...array_map(fn (string $driver): string => "--storage={$driver}", $extraStorages),
+            ...array_map(fn (string $driver): string => "--storage={$driver}", array_values($storages)),
             ...($this->option('no-elasticsearch') ? ['--no-elasticsearch'] : []),
             ...(preg_match('/^[A-Za-z0-9_.-]+$/', $environment) === 1 ? ["--env={$environment}"] : []),
             '--after-fetch='.($checklist ? 'checklist' : 'options'),

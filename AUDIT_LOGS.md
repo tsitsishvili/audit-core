@@ -113,7 +113,7 @@ php artisan elastic-audit:install
 Or require the storage driver you use by hand:
 
 ```bash
-composer require tsitsishvili/elastic-audit   # Elasticsearch driver and performance monitoring
+composer require tsitsishvili/elastic-audit   # Elasticsearch driver
 composer require tsitsishvili/audit-database  # database driver, without the Elasticsearch client
 composer require tsitsishvili/audit-file      # file driver: daily JSON Lines files, for a small app on one server
 ```
@@ -141,7 +141,7 @@ config/http_logs.php
 config/activity_logs.php
 config/elastic_audit_mcp.php
 config/log_elasticsearch.php        # with the Elasticsearch driver
-config/elastic_audit_metrics.php    # with the Elasticsearch driver
+config/elastic_audit_metrics.php
 config/elastic_audit.php            # the source app
 app/Enums/ElasticAudit/Provider.php
 app/Enums/ElasticAudit/EventType.php
@@ -665,8 +665,8 @@ directories), but does not require their unused enum, queue, retention, or body-
 
 The database driver ([`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme), a package
 of its own) stores HTTP logs and activity logs in MySQL 8+, MariaDB 10.6+, PostgreSQL 13+ or SQLite 3.35+. SQLite is
-for tests and small apps. Elasticsearch is recommended for high volume, and performance monitoring needs it whichever
-driver the logs use.
+for tests and small apps. Elasticsearch is recommended for high volume. From 1.4.0 the driver also stores
+[performance data](METRICS.md#where-performance-data-is-stored).
 
 ### Database setup
 
@@ -771,18 +771,22 @@ The dashboards and the MCP tools read the same records from every driver. On the
 - **Overview windows.** The overview refuses a window of more than 65,536 buckets (Elasticsearch has the same limit
   through `search.max_buckets`), a range whose start is after its end, and an `app.timezone` whose UTC offset is not a
   whole number of quarter hours. The dashboard then shows its generic "Failed to query the audit log store" error.
-- **The trace page has no spans.** Trace search and the trace page stay available while the performance dashboard is
-  enabled, and show a trace's HTTP and activity rows. Its timed spans, the Performance pages and profiles need a
-  metrics store, which today is the Elasticsearch driver (see the [Metrics Guide](METRICS.md)). The `request_id` and
-  `trace_id` filters on the HTTP and activity lists find related rows too. Without performance monitoring, a record
-  carries a trace ID only when an incoming `traceparent` header or the log context supplies one.
+- **Performance data.** The filter, grouping and filter list differences above apply to
+  [performance data](METRICS.md#differences-between-storages) too. Percentiles over the whole window are exact
+  nearest-rank values, and there is no percentile per time bucket, in the overview chart or in a function's trend.
+- **The trace page without performance monitoring.** Trace search and the trace page stay available while the
+  performance dashboard is enabled, and show a trace's HTTP and activity rows. Timed spans, the Performance pages and
+  profiles need performance monitoring (see the [Metrics Guide](METRICS.md)). The `request_id` and `trace_id` filters
+  on the HTTP and activity lists find related rows too. Without performance monitoring, a record carries a trace ID only
+  when an incoming `traceparent` header or the log context supplies one.
 
 ## File Storage
 
 The file driver ([`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme), a package of its own)
 stores HTTP logs and activity logs in daily JSON Lines files, with no database tables and no Elasticsearch. It suits a
 small application on one server, or one whose files another tool collects. For more than a few thousand records a day,
-or more than one server, use the database or Elasticsearch driver.
+or more than one server, use the database or Elasticsearch driver. From 1.3.0 the driver also stores
+[performance data](METRICS.md#where-performance-data-is-stored), for small applications and development.
 
 ### File setup
 
@@ -853,8 +857,8 @@ The dashboards and the MCP tools work, with these limits (see the
   slows down as the files grow. Narrow the date range.
 - **Filter lists cover 7 days.** The filter dropdowns list values from the latest 7 days that have a file. An older
   value can still be filtered by typing it in the URL or through the MCP tools.
-- **The trace page has no spans.** As on the database driver, the trace page shows HTTP and activity rows only;
-  metrics, profiles and the Performance pages need the Elasticsearch driver.
+- **Performance data.** The same limits apply to it: one server, pages that read every record in their time window,
+  and filter lists from the latest 7 days that have a file. Its percentiles are exact, per time bucket too.
 
 ## Logging Outgoing Requests
 

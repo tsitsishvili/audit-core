@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Performance data (transactions, spans and PHP profiles) can be stored by any storage driver that registers a metrics
+  store and a profile store. The database and file drivers do from `tsitsishvili/audit-database` 1.4.0 and
+  `tsitsishvili/audit-file` 1.3.0. See [Where performance data is stored](METRICS.md#where-performance-data-is-stored).
+- `elastic-audit:install --metrics-driver=` and the question "Where should performance data be stored?". PHP profiles
+  follow Performance. The installer asks only among storages that can hold the data now or are fetched in the same run,
+  a storage chosen for a log in that run also takes the performance data by default, and the choice is written to `.env`
+  as `ELASTIC_AUDIT_METRICS_DRIVER`.
+- `Storage\FunctionComparison`, the window-over-window function comparison that a metrics store can share: `rows()`
+  takes a callback that aggregates one window, and `trendInterval()` picks hourly or daily buckets, daily for an
+  open-ended window.
+- `elastic-audit:health` checks the queue, job options and retention of metrics and profiles for every metrics driver
+  except `elasticsearch`, whose own health check does it.
+- Test kit: `MetricsStoreContractTest` also covers filters, transaction sorts, the trace limit, `functions()`,
+  `functionStatistics()` with its sorts and statuses, the slowest names, percentiles of equal durations and an empty
+  window. A driver that extends it must pass the new cases. `InMemoryMetricsStore` has `$functionStatistics`, which
+  `functionStatistics()` returns, and `$failure`, which every read throws while set.
+
+### Changed
+
+- `elastic_audit_metrics.driver` (`ELASTIC_AUDIT_METRICS_DRIVER`) no longer defaults to `elasticsearch`. Unset,
+  performance data goes [where the logs go](METRICS.md#the-default). A published `config/elastic_audit_metrics.php`
+  that still carries the old default keeps `elasticsearch`.
+- **Upgrading with logs in a database or files and performance data in Elasticsearch:** set
+  `ELASTIC_AUDIT_METRICS_DRIVER=elasticsearch` before you update the database or file driver. Without it, performance
+  data moves to that storage once you update the driver, unless your published `config/elastic_audit_metrics.php` still
+  has the old default, as one published by `elastic-audit:install --metrics` does. The data already in Elasticsearch is
+  not copied. If the tables or directories are missing, `elastic-audit:health` reports it.
+- Applications with logs in Elasticsearch have nothing to do. To add performance monitoring to a database or file
+  application, update core and the driver, then run `php artisan elastic-audit:install --metrics`. On the database, run
+  `php artisan migrate` if the installer did not.
+- With performance monitoring enabled and no store for the driver, the health error names that driver's own package:
+  update it when installed, install it when not. It lists the three packages only for a driver that is none of them.
+- The installer: with only Performance chosen on the core alone, an interactive run asks which storage to install, where
+  it fetched the Elasticsearch driver unasked. A database-only or file-only application gets its own storage without a
+  question. When the storage chosen for performance data is installed in a version too old to hold them, its package is
+  required again. `--all` with `--metrics-driver` sets Performance up in that storage.
+- On a store that returns no percentile per chart bucket, the overview chart leaves out the p95 line, and a function's
+  sparkline and trend chart show calls per bucket, labelled as calls. `MetricsStore` documents a trend point's `p75_ms`
+  as `?float`.
+- The Performance pages say "Failed to query Elasticsearch" only when the metrics driver is `elasticsearch`, and the
+  profile page shows "Not indexed by Elasticsearch." for that driver only. Applications that published the views with
+  `--tag=elastic-audit-views` keep the previous pages until they publish them again.
+- `Support\HealthReport` records an entry identical to one already recorded only once.
+
+### Fixed
+
+- After fetching a package, the installer's second run keeps every `--storage` value it was given. A storage named with
+  `--storage` could end up holding the activity or HTTP logs, or the performance data, once the installer restarted
+  itself.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

@@ -5,25 +5,25 @@ logs and activity logs are independent subsystems with separate configuration, q
 
 - Set the package up with `php artisan elastic-audit:install`. One non-interactive command does a whole setup, starting
   from `tsitsishvili/audit-core` alone: `php artisan elastic-audit:install --http --http-driver=file --no-interaction`.
-  Name features with `--all` or flags such as `--http`, and storage with `--http-driver=` / `--activity-driver=`; a
-  missing package is added with `composer require`. `--all` adds no package of its own, so it fetches neither
+  Name features with `--all` or flags such as `--http`, and storage with `--http-driver=` / `--activity-driver=` /
+  `--metrics-driver=`; a missing package is added with `composer require`. `--all` adds no package of its own, so it fetches neither
   `laravel/mcp` nor a metrics package. Activity logs are on by default, so give them a storage too
   (`--activity --activity-driver=file`) or set `ACTIVITY_LOGS_ENABLED=false`.
 - Inspect `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`,
   `config/log_elasticsearch.php`, `config/audit_database.php`, and `config/audit_file.php` (the ones that exist) before
   changing an integration. Never edit the package files under `vendor/`.
 - Each subsystem's `driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`) is `elasticsearch` (default), `database` or
-  `file`. Choose Elasticsearch for high volume and whenever metrics, profiles or the spans on the trace page are
-  wanted; choose the database driver when there is no Elasticsearch cluster and volume is moderate, with
+  `file`. Choose Elasticsearch for high volume; choose the database driver when there is no Elasticsearch cluster and volume is moderate, with
   `AUDIT_DB_CONNECTION` naming a dedicated connection so audit writes never share the application's transactions or
   load; choose the file driver (`tsitsishvili/audit-file`) only for a small application on one server. Never change the
   driver of a subsystem that already holds logs unless asked: records are not moved between stores.
 - On the database driver, publish the migrations once (`--tag=elastic-audit-database`) and run `php artisan migrate`.
   On the database and file drivers, schedule `http-logs:prune` and `activity-logs:prune` daily: neither has a lifecycle
-  policy.
-- Metrics, profiles and the spans on the trace page need a metrics store; the Elasticsearch package
-  (`tsitsishvili/elastic-audit`) is the only one so far, selected by `ELASTIC_AUDIT_METRICS_DRIVER` (default
-  `elasticsearch`, not the profiler `ELASTIC_AUDIT_PROFILES_DRIVER`). Without a store, performance monitoring is off,
+  policy. With performance monitoring on, schedule `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` too.
+- Metrics, profiles and the spans on the trace page need a metrics store: `tsitsishvili/elastic-audit`,
+  `tsitsishvili/audit-database` 1.4.0+ or `tsitsishvili/audit-file` 1.3.0+. `ELASTIC_AUDIT_METRICS_DRIVER` selects it
+  (not the profiler `ELASTIC_AUDIT_PROFILES_DRIVER`); unset, it is where the logs go. Database storage suits
+  production, log files only small applications and development. Without a store, performance monitoring is off,
   health reports an error when metrics are enabled, and the trace page shows HTTP and activity rows only.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It
   returns an `Illuminate\Http\Client\PendingRequest`, so fluent setup and single-request verbs remain available. Do not
@@ -45,7 +45,7 @@ logs and activity logs are independent subsystems with separate configuration, q
   dispatch in tests; unit tests should not require a live Elasticsearch cluster or audit database.
 - Optional performance monitoring is disabled by default and needs a metrics store. When enabled it records transaction/span documents for HTTP,
   SQL, queue publish/run, commands, scheduled tasks, outbound HTTP, Redis, cache, mail, and notifications. Sampled PHP
-  profiles require Excimer (recommended) or modern XHProf and use a separate profiles index. Preserve W3C HTTP/queue
+  profiles require Excimer (recommended) or modern XHProf and are stored apart from metrics. Preserve W3C HTTP/queue
   propagation and execution-local trace state; keep both queues running and tune sampling/thresholds.
 - Never add SQL bindings, HTTP bodies/headers/query strings, URL credentials, audit identifiers, or errors to metrics.
   Normalize inline SQL literals and dynamic paths, and do not instrument Elastic Audit's own internals.

@@ -14,13 +14,13 @@ file is the equivalent for applications that do not use Boost.
 
 Elastic Audit records third-party HTTP traffic and actor/model activity in Elasticsearch, a database or log files. It
 has two independent audit subsystems, each with its own storage driver, plus optional application performance metrics
-that need a metrics store (today `tsitsishvili/elastic-audit`, in Elasticsearch):
+that need a metrics store, which each of the three drivers can provide:
 
 | Subsystem       | Entry points                                   | Config                             | Storage                                         |
 | --------------- | ---------------------------------------------- | ---------------------------------- | ----------------------------------------------- |
 | Audit/HTTP logs | `HttpLog` facade, HTTP middleware              | `config/http_logs.php`             | `driver`: `elasticsearch`, `database` or `file` |
 | Activity logs   | `ActivityLog` facade, `ActivityLoggable` trait | `config/activity_logs.php`         | `driver`: `elasticsearch`, `database` or `file` |
-| Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | `driver`: `elasticsearch` (only store)          |
+| Metrics         | Automatic transactions, spans, and profiles    | `config/elastic_audit_metrics.php` | `driver`: `elasticsearch`, `database` or `file` |
 
 The Elasticsearch driver uses the connection in `config/log_elasticsearch.php`; the database driver uses the connection
 and table names in `config/audit_database.php`; the file driver uses the directory in `config/audit_file.php`.
@@ -33,16 +33,16 @@ needs.
 - Set the package up with `php artisan elastic-audit:install` instead of publishing, migrating and creating indexes by
   hand. One non-interactive command does a whole setup, starting from `tsitsishvili/audit-core` alone:
   `php artisan elastic-audit:install --http --http-driver=file --no-interaction`. Name features with `--all` or flags
-  such as `--http`, and storage with `--http-driver=` / `--activity-driver=`; a missing package is added with
-  `composer require`. `--all` adds no package of its own, so it fetches neither `laravel/mcp` nor a metrics package.
+  such as `--http`, and storage with `--http-driver=` / `--activity-driver=` / `--metrics-driver=`; a missing package is
+  added with `composer require`. `--all` adds no package of its own, so it fetches neither `laravel/mcp` nor a metrics
+  package.
   Activity logs are on by default, so give them a storage too (`--activity --activity-driver=file`) or set
   `ACTIVITY_LOGS_ENABLED=false`.
 - Read `config/app.php`, `config/http_logs.php`, `config/activity_logs.php`, `config/elastic_audit_metrics.php`,
   `config/log_elasticsearch.php`, `config/audit_database.php`, and `config/audit_file.php` (the ones that exist) before
   changing an integration. **Never edit files under `vendor/`.**
 - Check `http_logs.driver` and `activity_logs.driver` (`HTTP_LOGS_DRIVER`, `ACTIVITY_LOGS_DRIVER`, both `elasticsearch`
-  by default) before touching storage. When choosing: use Elasticsearch for high volume and whenever metrics, profiles
-  or the spans on the trace page are wanted; use the database driver when the application has no Elasticsearch cluster
+  by default) before touching storage. When choosing: use Elasticsearch for high volume; use the database driver when the application has no Elasticsearch cluster
   and a moderate volume, with `AUDIT_DB_CONNECTION` naming a dedicated connection so audit writes never share the
   application's transactions or load; use the file driver (`tsitsishvili/audit-file`) only for a small application on
   one server, because each server reads and writes its own files and every read scans them. **Never change the driver
@@ -56,10 +56,13 @@ needs.
   directory. The queue workers write the files, so the dashboard must run on the same server and be allowed to read
   them; widen `audit_file.permissions` only when it runs as another user. Do not rotate or edit the files; pruning
   replaces the need.
-- **Metrics, profiles and the spans on the trace page need a metrics store**: the Elasticsearch package
-  (`tsitsishvili/elastic-audit`) is the only one so far, whichever driver the logs use. The store is chosen by
-  `ELASTIC_AUDIT_METRICS_DRIVER` (`elastic_audit_metrics.driver`, default `elasticsearch`; not
-  `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the profiler extension). With no store registered, performance monitoring
+- **Metrics, profiles and the spans on the trace page need a metrics store**: `tsitsishvili/elastic-audit`,
+  `tsitsishvili/audit-database` 1.4.0 or later, or `tsitsishvili/audit-file` 1.3.0 or later. The store is chosen by
+  `ELASTIC_AUDIT_METRICS_DRIVER` (`elastic_audit_metrics.driver`; not `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the
+  profiler extension). Unset, it is where the logs go, so do not add a second storage package for it. Use the database
+  for production, with `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` scheduled daily, and log files
+  only for a small application or development. **Do not change it where performance data is already stored unless
+  asked:** records are not moved. With no store registered, performance monitoring
   is off, the Performance pages do not exist and `elastic-audit:health` reports an error when metrics are enabled.
   Trace search and the trace page stay and show HTTP and activity rows only, so a database-only or file-only install
   can still follow a trace; the `request_id` and `trace_id` filters find related rows too. The guide is
@@ -93,7 +96,7 @@ needs.
   encrypted, so dispatching processes and workers must share `APP_KEY`.
 - Metrics are disabled by default. When enabled they automatically observe HTTP, completed queries, queue publish/run,
   commands, scheduled tasks, Redis, cache, mail, and notifications as transactions/spans. Sampled PHP profiles require
-  `ext-excimer` (recommended) or modern `ext-xhprof` and use a separate profiles index. Keep both configured queues
+  `ext-excimer` (recommended) or modern `ext-xhprof` and are stored apart from metrics. Keep both configured queues
   running and tune transaction, span, and profile sampling for production load.
 - Preserve W3C `traceparent`/`tracestate` propagation for inbound HTTP, Laravel HTTP client calls, and queue payloads.
   Trace state must remain Fiber/coroutine-local in long-running runtimes. Do not turn sampled call frames into timing
@@ -215,6 +218,9 @@ php artisan elastic-audit:profiles:create-index  # only if profiles are enabled
 php artisan elastic-audit:health
 ```
 
+For performance monitoring on the database or file driver, run `php artisan elastic-audit:install --metrics`: it adds
+only the migrations or directories that are missing.
+
 With the database driver (`HTTP_LOGS_DRIVER=database`, `ACTIVITY_LOGS_DRIVER=database`):
 
 ```bash
@@ -238,6 +244,8 @@ On the database and file drivers, then schedule the prune commands daily in the 
 ```php
 Schedule::command('http-logs:prune')->daily();
 Schedule::command('activity-logs:prune')->daily();
+Schedule::command('elastic-audit:metrics:prune')->daily();   // only if metrics are enabled
+Schedule::command('elastic-audit:profiles:prune')->daily();  // only if profiles are enabled
 ```
 
 Capture dispatches jobs rather than writing synchronously, so keep a worker running for `HTTP_LOGS_QUEUE`,

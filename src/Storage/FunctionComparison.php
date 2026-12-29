@@ -6,6 +6,7 @@ namespace Tsitsishvili\ElasticAudit\Storage;
 
 use Closure;
 use DateTimeImmutable;
+use DateTimeZone;
 use Exception;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
 
@@ -24,7 +25,11 @@ final class FunctionComparison
 
     /**
      * $aggregate returns one window's figures keyed by function name: the top $size by $sort, or exactly the
-     * names in $include (none for an empty list).
+     * names in $include, which is never an empty list.
+     *
+     * Two promises let a store build trends only where they are used. The first call is the one for the requested
+     * window's top functions: it gets $filters exactly as given here (`===`), and a null $include. `trend` is read
+     * from what that call returns and from no other, so every other call may return an empty one.
      *
      * @param  Closure(array<string, string> $filters, int $size, string $sort, ?list<string> $include): array<string, FunctionFigures>  $aggregate
      * @param  array<string, string>  $filters
@@ -42,18 +47,13 @@ final class FunctionComparison
         // Each window is cut to its own top N, so a function just outside one
         // cut has not appeared or vanished. Look those up in the other window
         // by name before calling them new or gone.
-        $baseline += $bounded ? $aggregate(
-            $preceding,
-            $size,
-            $sort,
-            array_keys(array_diff_key($current, $baseline)),
-        ) : [];
-        $stillRunning = $aggregate(
-            $filters,
-            $size,
-            $sort,
-            array_keys(array_diff_key($baseline, $current)),
-        );
+        $lookUp = static fn (array $window, array $missing): array => $missing === []
+            ? []
+            // PHP turns a numeric name into an integer when it is an array key.
+            : $aggregate($window, $size, $sort, array_map(strval(...), array_keys($missing)));
+
+        $baseline += $bounded ? $lookUp($preceding, array_diff_key($current, $baseline)) : [];
+        $stillRunning = $lookUp($filters, array_diff_key($baseline, $current));
 
         foreach ($current as $name => $stats) {
             $before = $baseline[$name] ?? null;
@@ -68,7 +68,7 @@ final class FunctionComparison
             $deltaPct = $comparable ? ($deltaMs / $before['avg_ms']) * 100 : null;
 
             $rows[] = [
-                'key'             => $name,
+                'key'             => (string) $name,
                 'count'           => $stats['count'],
                 'avg_ms'          => $stats['avg_ms'],
                 'p75_ms'          => $stats['p75_ms'],
@@ -100,7 +100,7 @@ final class FunctionComparison
             }
 
             $rows[] = [
-                'key'             => $name,
+                'key'             => (string) $name,
                 'count'           => 0,
                 'avg_ms'          => 0.0,
                 'p75_ms'          => 0.0,
@@ -163,7 +163,7 @@ final class FunctionComparison
             return $filters;
         }
 
-        $from = new DateTimeImmutable($filters['from']);
+        $from = self::instant($filters, 'from');
 
         return [
             ...$filters,
@@ -184,12 +184,26 @@ final class FunctionComparison
         }
 
         try {
-            $length = (new DateTimeImmutable($filters['to']))->getTimestamp()
-                - (new DateTimeImmutable($filters['from']))->getTimestamp();
+            $length = self::instant($filters, 'to')->getTimestamp() - self::instant($filters, 'from')->getTimestamp();
         } catch (Exception) {
             return null;
         }
 
         return $length > 0 ? $length : null;
+    }
+
+    /**
+     * One end of the window. Without an offset of its own it is in the filters' time zone, as the stores read it, else
+     * in PHP's default one.
+     *
+     * @param  array<string, string>  $filters
+     *
+     * @throws Exception when it, or the time zone, is not readable
+     */
+    private static function instant(array $filters, string $end): DateTimeImmutable
+    {
+        $timezone = $filters['timezone'] ?? '';
+
+        return new DateTimeImmutable($filters[$end], $timezone === '' ? null : new DateTimeZone($timezone));
     }
 }

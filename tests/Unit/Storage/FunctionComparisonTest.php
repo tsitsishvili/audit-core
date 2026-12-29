@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Tests\Unit\Storage;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
 use Tsitsishvili\ElasticAudit\Storage\FunctionComparison;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
@@ -90,6 +91,129 @@ class FunctionComparisonTest extends TestCase
 
         $this->assertSame(['slow' => 'unknown', 'rare' => 'unknown'], array_column($rows, 'status', 'key'));
         $this->assertSame([$filters], array_values(array_unique($windows, SORT_REGULAR)));
+    }
+
+    public function test_the_first_call_gets_the_callers_filters_and_the_only_trend_that_is_read(): void
+    {
+        // Neither key order nor an unknown key may change: a store recognises this call by comparing with ===.
+        $filters   = ['to' => '2026-12-16T11:00', 'from' => '2026-12-16T10:00', 'service' => 'orders', 'timezone' => 'Asia/Tbilisi'];
+        $calls     = [];
+        $aggregate = function (array $window, int $size, string $sort, ?array $include) use (&$calls): array {
+            $calls[] = [$window, $include];
+            $call    = count($calls);
+            // The two windows' tops are different functions, so each is looked up by name in the other window.
+            $names = $include ?? [$call === 1 ? 'now' : 'before'];
+
+            return array_fill_keys($names, ['trend' => [['at' => "call {$call}", 'p75_ms' => null, 'count' => $call]]] + self::stats(10, 100.0));
+        };
+
+        $rows = FunctionComparison::rows($aggregate, $filters, 1, 3, MetricsStore::SORT_TOTAL);
+
+        $this->assertCount(4, $calls);
+        $this->assertSame([$filters, null], $calls[0]);
+        $this->assertSame([null, ['now'], ['before']], array_column(array_slice($calls, 1), 1));
+        $this->assertSame(['now'], array_column($rows, 'key'));
+        $this->assertSame([['at' => 'call 1', 'p75_ms' => null, 'count' => 1]], $rows[0]['trend']);
+    }
+
+    public function test_a_numeric_function_name_stays_a_string(): void
+    {
+        $includes  = [];
+        $aggregate = function (array $filters, int $size, string $sort, ?array $include) use (&$includes): array {
+            if ($include !== null) {
+                $includes[] = $include;
+
+                return [];
+            }
+
+            return [$filters['from'] === '2026-12-16T10:00:00+00:00' ? '404' : '500' => self::stats(10, 100.0)];
+        };
+
+        $rows = FunctionComparison::rows(
+            $aggregate,
+            ['from' => '2026-12-16T10:00:00+00:00', 'to' => '2026-12-16T11:00:00+00:00'],
+            1, 3, MetricsStore::SORT_AVERAGE,
+        );
+
+        $this->assertSame([['404'], ['500']], $includes);
+        $this->assertSame(['404', '500'], array_column($rows, 'key'));
+        $this->assertSame(['new', 'gone'], array_column($rows, 'status'));
+    }
+
+    public function test_an_empty_list_of_names_is_not_looked_up(): void
+    {
+        $includes  = [];
+        $aggregate = function (array $filters, int $size, string $sort, ?array $include) use (&$includes): array {
+            $includes[] = $include;
+
+            return ['same' => self::stats(10, 100.0)];
+        };
+
+        FunctionComparison::rows(
+            $aggregate,
+            ['from' => '2026-12-16T10:00:00+00:00', 'to' => '2026-12-16T11:00:00+00:00'],
+            50, 3, MetricsStore::SORT_CALLS,
+        );
+
+        $this->assertSame([null, null], $includes);
+
+        $includes = [];
+        FunctionComparison::rows($aggregate, [], 50, 3, MetricsStore::SORT_CALLS);
+
+        $this->assertSame([null], $includes);
+    }
+
+    /**
+     * @param  array<string, string>  $filters
+     * @param  array{string, string}  $before
+     */
+    #[DataProvider('windowsBefore')]
+    public function test_the_window_before_ends_where_the_requested_one_begins(array $filters, array $before): void
+    {
+        $windows   = [];
+        $aggregate = function (array $filters) use (&$windows): array {
+            $windows[] = [$filters['from'], $filters['to']];
+
+            return [];
+        };
+
+        $defaultZone = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+
+        try {
+            FunctionComparison::rows($aggregate, $filters, 50, 3, MetricsStore::SORT_CALLS);
+        } finally {
+            date_default_timezone_set($defaultZone);
+        }
+
+        $this->assertSame([[$filters['from'], $filters['to']], $before], $windows);
+    }
+
+    /** @return array<string, array{array<string, string>, array{string, string}}> */
+    public static function windowsBefore(): array
+    {
+        $local  = ['from' => '2026-12-16T10:00', 'to' => '2026-12-16T11:00'];
+        $offset = ['from' => '2026-12-16T10:00:00+02:00', 'to' => '2026-12-16T11:00:00+02:00'];
+
+        return [
+            'in the callers time zone' => [
+                $local + ['timezone' => 'Asia/Tbilisi'],
+                ['2026-12-16T09:00:00+04:00', '2026-12-16T10:00:00+04:00'],
+            ],
+            'in the default zone without one' => [
+                $local,
+                ['2026-12-16T09:00:00+00:00', '2026-12-16T10:00:00+00:00'],
+            ],
+            'an offset of their own wins' => [
+                $offset + ['timezone' => 'Asia/Tbilisi'],
+                ['2026-12-16T09:00:00+02:00', '2026-12-16T10:00:00+02:00'],
+            ],
+            'across the end of summer time' => [
+                // 25 hours long: the clocks go back at 03:00.
+                ['from' => '2026-10-25T00:00', 'to' => '2026-10-26T00:00', 'timezone' => 'Europe/Berlin'],
+                ['2026-10-23T23:00:00+02:00', '2026-10-25T00:00:00+02:00'],
+            ],
+        ];
     }
 
     public function test_the_trend_interval_coarsens_long_hourly_windows(): void

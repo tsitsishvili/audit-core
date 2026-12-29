@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Testing;
 
+use Throwable;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
 use Tsitsishvili\ElasticAudit\DataTransferObjects\MetricData;
 use Tsitsishvili\ElasticAudit\Records\MetricRecord;
@@ -21,6 +22,12 @@ final class InMemoryMetricsStore implements MetricsStore
 
     public ?MetricsOverview $overview = null;
 
+    /** @var list<array<string, mixed>> Returned by functionStatistics(), whatever is asked. */
+    public array $functionStatistics = [];
+
+    /** Thrown by every read while set, to show how a caller reports a storage that is down. */
+    public ?Throwable $failure = null;
+
     public function writeMany(iterable $items): void
     {
         foreach ($items as $item) {
@@ -30,11 +37,15 @@ final class InMemoryMetricsStore implements MetricsStore
 
     public function overview(array $filters): MetricsOverview
     {
+        $this->failIfAsked();
+
         return $this->overview ?? MetricsOverview::empty();
     }
 
     public function functions(array $filters, int $size = 10): array
     {
+        $this->failIfAsked();
+
         return [];
     }
 
@@ -44,7 +55,9 @@ final class InMemoryMetricsStore implements MetricsStore
         int $minimumCalls = 3,
         string $sort = self::SORT_SELF,
     ): array {
-        return [];
+        $this->failIfAsked();
+
+        return $this->functionStatistics;
     }
 
     public function transactions(
@@ -54,16 +67,22 @@ final class InMemoryMetricsStore implements MetricsStore
         string $sortField = '@timestamp',
         string $sortDir = 'desc',
     ): array {
+        $this->failIfAsked();
+
         return ['hits' => [], 'total' => 0];
     }
 
     public function filterOptions(): array
     {
+        $this->failIfAsked();
+
         return ['types' => [], 'services' => []];
     }
 
     public function trace(string $traceId): array
     {
+        $this->failIfAsked();
+
         $hits = [];
 
         foreach ($this->written as $data) {
@@ -80,5 +99,12 @@ final class InMemoryMetricsStore implements MetricsStore
     public function prune(): int
     {
         return $this->pruneResult;
+    }
+
+    private function failIfAsked(): void
+    {
+        if ($this->failure !== null) {
+            throw $this->failure;
+        }
     }
 }

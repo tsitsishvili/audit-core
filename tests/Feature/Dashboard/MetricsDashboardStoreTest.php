@@ -6,6 +6,8 @@ namespace Tsitsishvili\ElasticAudit\Tests\Feature\Dashboard;
 
 use Illuminate\Support\Facades\Route;
 use Orchestra\Testbench\Attributes\DefineEnvironment;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tsitsishvili\ElasticAudit\Contracts\TraceSpanSource;
 use Tsitsishvili\ElasticAudit\Dashboard\Dashboard;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
@@ -13,6 +15,7 @@ use Tsitsishvili\ElasticAudit\Storage\MetricsOverview;
 use Tsitsishvili\ElasticAudit\Storage\MetricsOverviewBucket;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryMetricsStore;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryProfileStore;
 use Tsitsishvili\ElasticAudit\Testing\LogDataFactory;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
@@ -65,6 +68,7 @@ class MetricsDashboardStoreTest extends TestCase
         $this->get(route('elastic-audit-metrics.overview', [], false))
             ->assertOk()
             ->assertSee('No transactions for this window.')
+            ->assertSee('Throughput and p95 latency')
             ->assertSee('No transactions in this window.');
     }
 
@@ -121,6 +125,103 @@ class MetricsDashboardStoreTest extends TestCase
         $this->assertSame('m1', $result['hits'][0]['_id']);
     }
 
+    public function test_the_overview_leaves_latency_out_when_no_bucket_has_a_percentile(): void
+    {
+        $this->store->overview = $this->overviewWith(null, null);
+
+        $this->get(route('elastic-audit-metrics.overview', [], false))
+            ->assertOk()
+            ->assertSee('id="metricsThroughputChart"', false)
+            ->assertSee('data-export-name="Throughput"', false)
+            ->assertDontSee('and p95 latency')
+            ->assertDontSee('p95 ms')
+            ->assertDontSee('latency: {', false);
+    }
+
+    public function test_the_overview_draws_latency_when_any_bucket_has_a_percentile(): void
+    {
+        $this->store->overview = $this->overviewWith(null, 321.0);
+
+        $this->get(route('elastic-audit-metrics.overview', [], false))
+            ->assertOk()
+            ->assertSee('data-export-name="Throughput and p95 latency"', false)
+            ->assertSee("label: 'p95 ms', data: [null,321]", false)
+            ->assertSee('latency: {', false);
+    }
+
+    public function test_a_function_trend_without_percentiles_shows_calls(): void
+    {
+        $this->store->functionStatistics = [$this->functionRow(null, null)];
+
+        $this->get(route('elastic-audit-metrics.functions', [], false))
+            ->assertOk()
+            ->assertSeeInOrder(['style="height: 9px"', 'style="height: 22px"'], false)
+            ->assertSee('data-trend-metric="calls"', false)
+            ->assertDontSee('p75 ms');
+    }
+
+    public function test_a_function_trend_with_percentiles_shows_p75(): void
+    {
+        $this->store->functionStatistics = [$this->functionRow(40.0, 10.0)];
+
+        $this->get(route('elastic-audit-metrics.functions', [], false))
+            ->assertOk()
+            ->assertSeeInOrder(['style="height: 22px"', 'style="height: 6px"'], false)
+            ->assertSee('data-trend-metric="p75"', false);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function performancePages(): array
+    {
+        return [
+            'overview'     => ['overview'],
+            'transactions' => ['transactions'],
+            'functions'    => ['functions'],
+        ];
+    }
+
+    #[DataProvider('performancePages')]
+    public function test_a_failing_store_is_not_called_elasticsearch(string $page): void
+    {
+        $this->useDriver('database');
+        $this->store->failure = new RuntimeException('unreachable');
+
+        $this->get(route("elastic-audit-metrics.{$page}", [], false))
+            ->assertOk()
+            ->assertSee('Failed to query the audit log store.')
+            ->assertDontSee('Elasticsearch');
+    }
+
+    #[DataProvider('performancePages')]
+    public function test_a_failing_elasticsearch_store_is_named(string $page): void
+    {
+        $this->useDriver('elasticsearch');
+        $this->store->failure = new RuntimeException('unreachable');
+
+        $this->get(route("elastic-audit-metrics.{$page}", [], false))
+            ->assertOk()
+            ->assertSee('Failed to query Elasticsearch.');
+    }
+
+    public function test_the_profile_page_names_elasticsearch_only_when_it_is_the_storage(): void
+    {
+        $profiles = new InMemoryProfileStore;
+        $profiles->write(LogDataFactory::profile(['profileId' => str_repeat('f', 32)]));
+
+        foreach (['elasticsearch' => true, 'database' => false] as $driver => $named) {
+            app(AuditStores::class)->extend(AuditStores::PROFILES, $driver, fn () => $profiles);
+            config(['elastic_audit_metrics.driver' => $driver]);
+
+            $response = $this->get(route('elastic-audit-metrics.profiles.show', str_repeat('f', 32), false))
+                ->assertOk()
+                ->assertSee('Source paths follow the');
+
+            $named
+                ? $response->assertSee('Not indexed by Elasticsearch.')
+                : $response->assertDontSee('Elasticsearch');
+        }
+    }
+
     protected function defineEnvironment($app): void
     {
         $app['config']->set('elastic_audit_metrics.enabled', true);
@@ -138,5 +239,36 @@ class MetricsDashboardStoreTest extends TestCase
     {
         $app['config']->set('elastic_audit_metrics.enabled', true);
         $app['config']->set('elastic_audit_metrics.driver', 'database');
+    }
+
+    private function useDriver(string $driver): void
+    {
+        app(AuditStores::class)->extend(AuditStores::METRICS, $driver, fn () => $this->store);
+        config(['elastic_audit_metrics.driver' => $driver]);
+    }
+
+    private function overviewWith(?float ...$percentiles): MetricsOverview
+    {
+        $buckets = [];
+
+        foreach ($percentiles as $hour => $p95) {
+            $buckets[] = new MetricsOverviewBucket("2026-12-16T1{$hour}:00:00.000+04:00", 10, 0, $p95);
+        }
+
+        return new MetricsOverview(20, 0, 0, 88.0, 70.0, 321.0, 654.0, [], [], $buckets);
+    }
+
+    /** @return array<string, mixed> A function statistics row whose trend has 2 and then 5 calls. */
+    private function functionRow(?float $first, ?float $second): array
+    {
+        return [
+            'key'    => 'App\\Services\\Checkout::total', 'count' => 7, 'avg_ms' => 20.0, 'p75_ms' => 25.0,
+            'p95_ms' => 30.0, 'max_ms' => 40.0, 'total_ms' => 140.0, 'self_ms' => 90.0, 'exact' => true,
+            'status' => 'stable', 'delta_pct' => null, 'baseline_avg_ms' => null, 'baseline_count' => 0,
+            'trend'  => [
+                ['at' => '2026-12-16T10:00:00.000+04:00', 'p75_ms' => $first, 'count' => 2],
+                ['at' => '2026-12-16T11:00:00.000+04:00', 'p75_ms' => $second, 'count' => 5],
+            ],
+        ];
     }
 }

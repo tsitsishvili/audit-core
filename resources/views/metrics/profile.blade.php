@@ -80,7 +80,7 @@
 
         <details class="ea-panel mt-4 rounded-lg border p-4">
             <summary class="ea-focus cursor-pointer text-sm font-semibold text-slate-900 dark:text-slate-100">Raw {{ data_get($profile, 'format') }} payload</summary>
-            <p class="mt-2 text-xs text-slate-400 dark:text-slate-500">Not indexed by Elasticsearch. Source paths follow the <code class="font-mono">profiles.include_paths</code> setting.</p>
+            <p class="mt-2 text-xs text-slate-400 dark:text-slate-500">@if (($metricsDriver ?? 'elasticsearch') === 'elasticsearch') Not indexed by Elasticsearch. @endif Source paths follow the <code class="font-mono">profiles.include_paths</code> setting.</p>
             <pre class="mt-3 max-h-128 overflow-auto rounded-sm bg-slate-950 p-4 text-xs text-slate-100">{{ json_encode(data_get($profile, 'payload'), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre>
         </details>
     @else

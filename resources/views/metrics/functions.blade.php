@@ -228,7 +228,10 @@
                 @foreach ($ranked as $index => $row)
                     @php
                         $trend = collect($row['trend'] ?? []);
-                        $peak = (float) ($trend->max('p75_ms') ?: 1);
+                        // Not every store has a percentile per bucket: without any, the trend shows calls.
+                        $hasPercentiles = $trend->contains(fn (array $point) => $point['p75_ms'] !== null);
+                        $trendKey = $hasPercentiles ? 'p75_ms' : 'count';
+                        $peak = (float) ($trend->max($trendKey) ?: 1);
                         $chartId = 'fn-chart-'.$index;
                     @endphp
                     <details class="group" @if ($index === 0) open @endif>
@@ -239,7 +242,7 @@
                             {{-- Sparkline: the shape of the window at a glance, without expanding. --}}
                             <span class="hidden shrink-0 items-end gap-px sm:flex" aria-hidden="true">
                                 @foreach ($trend->take(-14) as $point)
-                                    <span class="w-1 rounded-xs bg-indigo-500/70" style="height: {{ max(2, round(($point['p75_ms'] / $peak) * 22)) }}px"></span>
+                                    <span class="w-1 rounded-xs bg-indigo-500/70" style="height: {{ max(2, round(($point[$trendKey] / $peak) * 22)) }}px"></span>
                                 @endforeach
                             </span>
 
@@ -267,7 +270,7 @@
                             </div>
                             @if ($trend->isNotEmpty())
                                 <div class="mt-3 h-48 rounded-md bg-white p-2 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
-                                    <canvas id="{{ $chartId }}" data-trend="{{ json_encode($trend->values()) }}"></canvas>
+                                    <canvas id="{{ $chartId }}" data-trend="{{ json_encode($trend->values()) }}" data-trend-metric="{{ $hasPercentiles ? 'p75' : 'calls' }}"></canvas>
                                 </div>
                             @endif
                         </div>
@@ -363,14 +366,16 @@
                     canvas.dataset.rendered = '1';
 
                     const points = JSON.parse(canvas.dataset.trend || '[]');
+                    const metric = canvas.dataset.trendMetric;
+                    const calls = metric === 'calls';
 
                     new Chart(canvas, {
                         type: 'line',
                         data: {
                             labels: points.map((p) => fmt(p.at)),
                             datasets: [{
-                                label: 'p75 ms',
-                                data: points.map((p) => p.p75_ms),
+                                label: calls ? 'calls' : `${metric} ms`,
+                                data: points.map((p) => calls ? p.count : p.p75_ms),
                                 borderColor: '#6366f1',
                                 backgroundColor: 'rgba(99, 102, 241, 0.12)',
                                 fill: true,
@@ -389,13 +394,14 @@
                                     callbacks: {
                                         label: (item) => {
                                             const point = points[item.dataIndex] || {};
-                                            return `p75 ${Number(item.parsed.y).toFixed(1)} ms · ${point.count ?? 0} calls`;
+                                            const count = `${point.count ?? 0} calls`;
+                                            return calls ? count : `${metric} ${Number(item.parsed.y).toFixed(1)} ms · ${count}`;
                                         },
                                     },
                                 },
                             },
                             scales: {
-                                y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: '#94a3b8', callback: (value) => value + ' ms' } },
+                                y: { beginAtZero: true, grid: { color: gridColor }, ticks: { precision: calls ? 0 : undefined, color: '#94a3b8', callback: (value) => calls ? value : value + ' ms' } },
                                 x: { grid: { display: false }, ticks: { maxTicksLimit: 6, maxRotation: 0, color: '#94a3b8' } },
                             },
                         },

@@ -157,7 +157,13 @@ class MetricsDashboardStoreTest extends TestCase
             ->assertOk()
             ->assertSeeInOrder(['style="height: 9px"', 'style="height: 22px"'], false)
             ->assertSee('data-trend-metric="calls"', false)
-            ->assertDontSee('p75 ms');
+            ->assertSee('data-trend-title="Calls"', false)
+            ->assertSee('role="img" title="Calls per bucket" aria-label="Calls per bucket"', false)
+            ->assertSee('breakdown by calls')
+            ->assertSee('text: canvas.dataset.trendTitle', false)
+            ->assertDontSee('data-trend-title="p75 ms"', false)
+            ->assertDontSee('p75 per bucket')
+            ->assertDontSee('breakdown by p75');
     }
 
     public function test_a_function_trend_with_percentiles_shows_p75(): void
@@ -167,7 +173,26 @@ class MetricsDashboardStoreTest extends TestCase
         $this->get(route('elastic-audit-metrics.functions', [], false))
             ->assertOk()
             ->assertSeeInOrder(['style="height: 22px"', 'style="height: 6px"'], false)
-            ->assertSee('data-trend-metric="p75"', false);
+            ->assertSee('data-trend-metric="p75"', false)
+            ->assertSee('data-trend-title="p75 ms"', false)
+            ->assertSee('role="img" title="p75 per bucket" aria-label="p75 per bucket"', false)
+            ->assertSee('breakdown by p75')
+            ->assertDontSee('data-trend-title="Calls"', false)
+            ->assertDontSee('Calls per bucket')
+            ->assertDontSee('breakdown by calls');
+    }
+
+    public function test_a_bucket_without_a_percentile_is_left_out_of_a_p75_trend(): void
+    {
+        $this->store->functionStatistics = [$this->functionRow(null, 40.0)];
+
+        $this->get(route('elastic-audit-metrics.functions', [], false))
+            ->assertOk()
+            ->assertSee('data-trend-metric="p75"', false)
+            ->assertSee('&quot;p75_ms&quot;:null', false)
+            ->assertSeeInOrder(['<span class="w-1"></span>', 'style="height: 22px"'], false)
+            ->assertDontSee('style="height: 2px"', false)
+            ->assertSee('breakdown by p75');
     }
 
     /** @return array<string, array{string}> */

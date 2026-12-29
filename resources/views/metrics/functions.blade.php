@@ -18,6 +18,8 @@
 
         // Already ordered by the chosen sort; just cap what gets a chart.
         $ranked = $active->take(12)->values();
+        // The heading describes the trends below it, so it follows what they can show.
+        $trendsHavePercentiles = $ranked->contains(fn (array $row) => collect($row['trend'] ?? [])->contains(fn (array $point) => $point['p75_ms'] !== null));
 
         $rangeLabel = $range === 'custom' ? 'Custom range' : ($ranges[$range]['label'] ?? 'Last 24 hours');
         $worst = $regressed->first();
@@ -206,7 +208,7 @@
         <div id="heaviest" class="ea-panel mt-4 overflow-hidden rounded-lg border">
             <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
                 <div>
-                    <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Slowest functions <span class="text-xs font-normal text-slate-400">breakdown by p75</span></h2>
+                    <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Slowest functions <span class="text-xs font-normal text-slate-400">breakdown by {{ $trendsHavePercentiles ? 'p75' : 'calls' }}</span></h2>
                     <p class="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
                         Sorted by <span class="font-medium text-slate-500 dark:text-slate-400">{{ $sorts[$sort] ?? 'total time' }}</span>. Expand a row for its trend across the window.
                     </p>
@@ -232,6 +234,7 @@
                         $hasPercentiles = $trend->contains(fn (array $point) => $point['p75_ms'] !== null);
                         $trendKey = $hasPercentiles ? 'p75_ms' : 'count';
                         $peak = (float) ($trend->max($trendKey) ?: 1);
+                        $sparklineLabel = ($hasPercentiles ? 'p75' : 'Calls').' per bucket';
                         $chartId = 'fn-chart-'.$index;
                     @endphp
                     <details class="group" @if ($index === 0) open @endif>
@@ -240,9 +243,14 @@
                             <span class="min-w-0 flex-1 truncate font-mono text-xs text-slate-700 dark:text-slate-200" title="{{ $row['key'] }}">{{ $row['key'] }}</span>
 
                             {{-- Sparkline: the shape of the window at a glance, without expanding. --}}
-                            <span class="hidden shrink-0 items-end gap-px sm:flex" aria-hidden="true">
+                            <span class="hidden shrink-0 items-end gap-px sm:flex" role="img" title="{{ $sparklineLabel }}" aria-label="{{ $sparklineLabel }}">
                                 @foreach ($trend->take(-14) as $point)
-                                    <span class="w-1 rounded-xs bg-indigo-500/70" style="height: {{ max(2, round(($point[$trendKey] / $peak) * 22)) }}px"></span>
+                                    @if ($point[$trendKey] === null)
+                                        {{-- A bucket with no percentile keeps its place without a bar. --}}
+                                        <span class="w-1"></span>
+                                    @else
+                                        <span class="w-1 rounded-xs bg-indigo-500/70" style="height: {{ max(2, round(($point[$trendKey] / $peak) * 22)) }}px"></span>
+                                    @endif
                                 @endforeach
                             </span>
 
@@ -270,7 +278,7 @@
                             </div>
                             @if ($trend->isNotEmpty())
                                 <div class="mt-3 h-48 rounded-md bg-white p-2 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
-                                    <canvas id="{{ $chartId }}" data-trend="{{ json_encode($trend->values()) }}" data-trend-metric="{{ $hasPercentiles ? 'p75' : 'calls' }}"></canvas>
+                                    <canvas id="{{ $chartId }}" data-trend="{{ json_encode($trend->values()) }}" data-trend-metric="{{ $hasPercentiles ? 'p75' : 'calls' }}" data-trend-title="{{ $hasPercentiles ? 'p75 ms' : 'Calls' }}"></canvas>
                                 </div>
                             @endif
                         </div>
@@ -401,7 +409,7 @@
                                 },
                             },
                             scales: {
-                                y: { beginAtZero: true, grid: { color: gridColor }, ticks: { precision: calls ? 0 : undefined, color: '#94a3b8', callback: (value) => calls ? value : value + ' ms' } },
+                                y: { beginAtZero: true, title: { display: true, text: canvas.dataset.trendTitle, color: '#94a3b8' }, grid: { color: gridColor }, ticks: { precision: calls ? 0 : undefined, color: '#94a3b8', callback: (value) => calls ? value : value + ' ms' } },
                                 x: { grid: { display: false }, ticks: { maxTicksLimit: 6, maxRotation: 0, color: '#94a3b8' } },
                             },
                         },

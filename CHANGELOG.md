@@ -29,13 +29,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `elastic_audit_metrics.driver` (`ELASTIC_AUDIT_METRICS_DRIVER`) no longer defaults to `elasticsearch`. Unset,
-  performance data goes [where the logs go](METRICS.md#the-default). A published `config/elastic_audit_metrics.php`
+  performance data goes [where the logs go](METRICS.md#the-default): the activity logs' storage comes first, then the
+  HTTP logs'. A published `config/elastic_audit_metrics.php`
   that still carries the old default keeps `elasticsearch`.
-- **Upgrading with logs in a database or files and performance data in Elasticsearch:** set
-  `ELASTIC_AUDIT_METRICS_DRIVER=elasticsearch` before you update the database or file driver. Without it, performance
-  data moves to that storage once you update the driver, unless your published `config/elastic_audit_metrics.php` still
-  has the old default, as one published by `elastic-audit:install --metrics` does. The data already in Elasticsearch is
-  not copied. If the tables or directories are missing, `elastic-audit:health` reports it.
+- **Upgrading with activity logs in a database or files and performance data in Elasticsearch:** this concerns an
+  application with `tsitsishvili/elastic-audit` installed and `ACTIVITY_LOGS_DRIVER` set to `database` or `file`. Its
+  performance data moves to the activity logs' storage when you update that driver to the version that stores
+  performance data, unless you set `ELASTIC_AUDIT_METRICS_DRIVER` or have published
+  `config/elastic_audit_metrics.php` with its old default, `elasticsearch`, as `elastic-audit:install --metrics` did.
+  To keep it in Elasticsearch, set `ELASTIC_AUDIT_METRICS_DRIVER=elasticsearch` before updating. An application with
+  only its HTTP logs in a database or files does not move. The data already in Elasticsearch is not copied. If the
+  tables or directories of the new storage are missing, `elastic-audit:health` reports it.
 - Applications with logs in Elasticsearch have nothing to do. To add performance monitoring to a database or file
   application, update core and the driver, then run `php artisan elastic-audit:install --metrics`. On the database, run
   `php artisan migrate` if the installer did not.

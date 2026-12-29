@@ -22,7 +22,9 @@ logs and activity logs are independent subsystems with separate configuration, q
   policy. With performance monitoring on, schedule `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` too.
 - Metrics, profiles and the spans on the trace page need a metrics store: `tsitsishvili/elastic-audit`,
   `tsitsishvili/audit-database` 1.4.0+ or `tsitsishvili/audit-file` 1.3.0+. `ELASTIC_AUDIT_METRICS_DRIVER` selects it
-  (not the profiler `ELASTIC_AUDIT_PROFILES_DRIVER`); unset, it is where the logs go. Database storage suits
+  (not the profiler `ELASTIC_AUDIT_PROFILES_DRIVER`). Unset, it is the activity logs' storage, else the HTTP logs',
+  among the installed storage drivers (an unset log driver counts as `elasticsearch`); the full order is at
+  https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#the-default. Database storage suits
   production, log files only small applications and development. Without a store, performance monitoring is off,
   health reports an error when metrics are enabled, and the trace page shows HTTP and activity rows only.
 - Use `HttpLog::make(...)` instead of Laravel's `Http` facade when an outgoing provider request must be audited. It

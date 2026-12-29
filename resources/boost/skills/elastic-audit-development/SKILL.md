@@ -177,8 +177,9 @@ when the domain needs a more specific origin.
 Choose a storage driver per subsystem. Elasticsearch suits high volume. Metrics, profiles and the spans on the trace
 page need a metrics store: `tsitsishvili/elastic-audit`, `tsitsishvili/audit-database` 1.4.0 or later, or
 `tsitsishvili/audit-file` 1.3.0 or later. `ELASTIC_AUDIT_METRICS_DRIVER` chooses it, not the profiler
-`ELASTIC_AUDIT_PROFILES_DRIVER`; unset, performance data goes where the logs go, so do not add a second storage package
-for it. Do not change it where performance data is already stored unless asked: records are not moved. With no store,
+`ELASTIC_AUDIT_PROFILES_DRIVER`. Unset, performance data goes to the activity logs' storage, else the HTTP logs', among
+the installed storage drivers (an unset log driver counts as `elasticsearch`), so do not add a second storage package
+for it; see [The default](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#the-default) for the full order. Do not change it where performance data is already stored unless asked: records are not moved. With no store,
 performance monitoring is off, health reports an error when metrics are enabled, and the trace page shows HTTP and
 activity rows only. The database driver (`tsitsishvili/audit-database`)
 suits applications without an Elasticsearch cluster and with moderate volume; point `AUDIT_DB_CONNECTION` at a
@@ -212,9 +213,10 @@ For the file driver there is nothing to create: the first write makes the direct
 commands daily, keep the directory on a local disk and out of the public directory, and run the health command as the
 user the queue workers run as, because they write the files.
 
-For performance monitoring on the database or file driver, run `php artisan elastic-audit:install --metrics`, which adds
-only the migrations or directories that are missing, and schedule `elastic-audit:metrics:prune` and
-`elastic-audit:profiles:prune` daily.
+For performance monitoring on the database or file driver, run `php artisan elastic-audit:install --metrics`, which
+publishes the config, writes `.env` and sets up the storage. On the database driver, then run `php artisan migrate` if
+the installer did not: a non-interactive run only lists it under "What's left". Schedule `elastic-audit:metrics:prune`
+and `elastic-audit:profiles:prune` daily.
 
 The plain health command validates enabled subsystems against their configured driver: Elasticsearch aliases and
 mappings, the database connection, tables and columns, or the log directories and their permissions. Add `--json` for

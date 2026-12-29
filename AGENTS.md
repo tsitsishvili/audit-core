@@ -59,7 +59,9 @@ needs.
 - **Metrics, profiles and the spans on the trace page need a metrics store**: `tsitsishvili/elastic-audit`,
   `tsitsishvili/audit-database` 1.4.0 or later, or `tsitsishvili/audit-file` 1.3.0 or later. The store is chosen by
   `ELASTIC_AUDIT_METRICS_DRIVER` (`elastic_audit_metrics.driver`; not `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the
-  profiler extension). Unset, it is where the logs go, so do not add a second storage package for it. Use the database
+  profiler extension). Unset, it is the activity logs' storage, else the HTTP logs', among the installed storage drivers
+  (an unset log driver counts as `elasticsearch`), so do not add a second storage package for it; see
+  [The default](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#the-default) for the full order. Use the database
   for production, with `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` scheduled daily, and log files
   only for a small application or development. **Do not change it where performance data is already stored unless
   asked:** records are not moved. With no store registered, performance monitoring
@@ -218,8 +220,9 @@ php artisan elastic-audit:profiles:create-index  # only if profiles are enabled
 php artisan elastic-audit:health
 ```
 
-For performance monitoring on the database or file driver, run `php artisan elastic-audit:install --metrics`: it adds
-only the migrations or directories that are missing.
+For performance monitoring on the database or file driver, run `php artisan elastic-audit:install --metrics`. It
+publishes the config, writes `.env` and sets up the storage. On the database driver, then run `php artisan migrate` if
+the installer did not: a non-interactive run only lists it under "What's left".
 
 With the database driver (`HTTP_LOGS_DRIVER=database`, `ACTIVITY_LOGS_DRIVER=database`):
 

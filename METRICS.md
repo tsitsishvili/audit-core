@@ -54,7 +54,9 @@ The setting is optional. Without it, performance data goes where the logs go. Th
 
 So with `HTTP_LOGS_DRIVER=database` or `ACTIVITY_LOGS_DRIVER=database`, and no `elastic-audit` installed, performance
 data goes to the database. With `elastic-audit` installed, an unset log driver reads as `elasticsearch` and counts in
-step 1. Set `ELASTIC_AUDIT_METRICS_DRIVER` to choose for yourself, for example to keep logs and performance data in
+step 1, so `HTTP_LOGS_DRIVER=database` alone keeps performance data in Elasticsearch. Step 1 counts the activity logs'
+driver even when activity logs are switched off (`ACTIVITY_LOGS_ENABLED=false`): the order looks at the configured
+driver and the installed storage, not at the switch. Set `ELASTIC_AUDIT_METRICS_DRIVER` to choose for yourself, for example to keep logs and performance data in
 different storages.
 
 A published `config/elastic_audit_metrics.php` from before 1.5 has `elasticsearch` as its default, and keeps it.
@@ -338,7 +340,8 @@ function's sparkline and trend chart show calls per bucket, labelled as calls.
 
 The transaction list stops paging at 10,000 rows on every storage. The database and file drivers' other differences from
 Elasticsearch apply to performance data too; see
-[Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch).
+[Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch) for the database and
+[Differences from the other drivers](AUDIT_LOGS.md#differences-from-the-other-drivers) for log files.
 
 ### Trace explorer
 

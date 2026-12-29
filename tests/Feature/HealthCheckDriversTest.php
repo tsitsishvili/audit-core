@@ -12,6 +12,7 @@ use Tsitsishvili\ElasticAudit\Support\HealthReport;
 use Tsitsishvili\ElasticAudit\Support\QueuedSubsystemHealth;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
+use Tsitsishvili\ElasticAudit\Testing\InMemoryMetricsStore;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
 
 class HealthCheckDriversTest extends TestCase
@@ -113,6 +114,115 @@ class HealthCheckDriversTest extends TestCase
         $this->assertStringNotContainsString('elastic-audit', implode("\n", $messages));
     }
 
+    public function test_an_installed_http_log_driver_without_a_metrics_store_is_asked_to_update_its_package(): void
+    {
+        $this->app->make(AuditStores::class)
+            ->extend(AuditStores::HTTP, 'database', fn () => new InMemoryHttpLogStore);
+        config([
+            'http_logs.driver'              => 'database',
+            'activity_logs.enabled'         => false,
+            'elastic_audit_metrics.enabled' => true,
+        ]);
+
+        [$status, $messages] = $this->healthChecks();
+
+        $this->assertSame(1, $status);
+        $this->assertContains(
+            'Performance monitoring is enabled, but the [database] driver has no metrics store: '
+            .'update tsitsishvili/audit-database to a version that stores performance data.',
+            $messages,
+        );
+    }
+
+    public function test_a_storage_that_can_already_hold_performance_data_is_pointed_at_before_any_package(): void
+    {
+        // A config published by core 1.1 to 1.4 names elasticsearch, which is not installed here.
+        config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => 'elasticsearch']);
+        $this->storePerformanceIn('database');
+
+        [$status, $messages] = $this->healthChecks();
+
+        $this->assertSame(1, $status);
+        $this->assertContains(
+            'Performance monitoring is enabled, but the [elasticsearch] driver has no metrics store. '
+            .'An installed storage can hold performance data: set ELASTIC_AUDIT_METRICS_DRIVER=database.',
+            $messages,
+        );
+        $this->assertStringNotContainsString('elastic-audit', implode("\n", $messages));
+        $this->assertStringNotContainsString('nstall tsitsishvili', implode("\n", $messages));
+    }
+
+    public function test_every_storage_that_can_already_hold_performance_data_is_named(): void
+    {
+        config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => 'elasticsearch']);
+        $this->storePerformanceIn('database', 'file');
+
+        [$status, $messages] = $this->healthChecks();
+
+        $this->assertSame(1, $status);
+        $this->assertContains(
+            'Performance monitoring is enabled, but the [elasticsearch] driver has no metrics store. '
+            .'An installed storage can hold performance data: set ELASTIC_AUDIT_METRICS_DRIVER=database '
+            .'or ELASTIC_AUDIT_METRICS_DRIVER=file.',
+            $messages,
+        );
+    }
+
+    public function test_health_says_where_performance_data_goes_when_the_application_did_not_choose(): void
+    {
+        $this->app->make(AuditStores::class)
+            ->extend(AuditStores::ACTIVITY, 'file', fn () => new InMemoryActivityLogStore);
+        config([
+            'activity_logs.driver'          => 'file',
+            'elastic_audit_metrics.enabled' => true,
+            'elastic_audit_metrics.driver'  => null,
+        ]);
+        $this->storePerformanceIn('elasticsearch', 'file', 'database');
+
+        [, $messages] = $this->healthChecks();
+
+        $this->assertContains(
+            'Metrics: performance data goes to [file], because the logs go there and ELASTIC_AUDIT_METRICS_DRIVER is not set. '
+            .'Set it to choose another storage that can hold the data: elasticsearch, database.',
+            $messages,
+        );
+
+        config(['elastic_audit_metrics.driver' => 'file']);
+        [, $messages] = $this->healthChecks();
+
+        $this->assertStringNotContainsString('performance data goes to', implode("\n", $messages));
+    }
+
+    public function test_health_does_not_credit_the_logs_when_no_log_goes_to_the_storage_in_use(): void
+    {
+        config([
+            'http_logs.driver'              => 'memory',
+            'activity_logs.driver'          => 'memory',
+            'elastic_audit_metrics.enabled' => true,
+            'elastic_audit_metrics.driver'  => null,
+        ]);
+        $this->storePerformanceIn('elasticsearch', 'database');
+
+        [, $messages] = $this->healthChecks();
+
+        $this->assertContains(
+            'Metrics: performance data goes to [elasticsearch], the default, because no log goes to a storage that can hold it and '
+            .'ELASTIC_AUDIT_METRICS_DRIVER is not set. Set it to choose another storage that can hold the data: database.',
+            $messages,
+        );
+    }
+
+    public function test_health_says_nothing_about_the_choice_when_there_is_one_storage(): void
+    {
+        config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => null]);
+        $this->storePerformanceIn('elasticsearch');
+
+        [, $messages] = $this->healthChecks();
+
+        $this->assertStringNotContainsString('performance data goes to', implode("\n", $messages));
+        $this->assertStringNotContainsString('has no metrics store', implode("\n", $messages));
+    }
+
     public function test_a_driver_that_is_not_installed_is_asked_for_by_its_package_alone(): void
     {
         config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => 'elasticsearch']);
@@ -207,6 +317,13 @@ class HealthCheckDriversTest extends TestCase
         Artisan::call('elastic-audit:health', ['--all' => true]);
 
         $this->assertSame(1, substr_count(Artisan::output(), 'Metrics: queue=default.'));
+    }
+
+    private function storePerformanceIn(string ...$drivers): void
+    {
+        foreach ($drivers as $driver) {
+            $this->app->make(AuditStores::class)->extend(AuditStores::METRICS, $driver, fn () => new InMemoryMetricsStore);
+        }
     }
 
     /** @return array{int, list<string>} the exit code and the reported messages */

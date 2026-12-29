@@ -25,9 +25,13 @@ final class MetricsHealth
 
         if (! Apm::available()) {
             $report->error(self::missingStore($stores, $driver));
-        } elseif ($driver !== 'elasticsearch') {
-            // The Elasticsearch health check runs these itself, so running them here would repeat them.
-            self::checkQueues($report);
+        } else {
+            self::reportUnchosenDriver($report, $stores, $driver);
+
+            if ($driver !== 'elasticsearch') {
+                // The Elasticsearch health check runs these itself, so running them here would repeat them.
+                self::checkQueues($report);
+            }
         }
 
         $batchSize = filter_var(config('elastic_audit_metrics.batch_size', 100), FILTER_VALIDATE_INT);
@@ -155,12 +159,44 @@ final class MetricsHealth
     }
 
     /**
-     * Names the package of the storage already chosen, so nobody is asked to install a second one:
-     * a driver that is installed for something else only needs updating.
+     * Says where the data goes when the application did not choose and had a choice: updating a driver can add a
+     * storage that takes the data over, and nothing else would show it.
+     */
+    private static function reportUnchosenDriver(HealthReport $report, AuditStores $stores, string $driver): void
+    {
+        $others = array_diff($stores->drivers(AuditStores::METRICS), [$driver]);
+
+        if ($others === [] || (string) config('elastic_audit_metrics.driver') !== '') {
+            return;
+        }
+
+        $holdsLogs = array_filter(
+            [AuditStores::ACTIVITY, AuditStores::HTTP],
+            static fn (string $log): bool => $stores->driver($log) === $driver && $stores->has($log, $driver),
+        ) !== [];
+
+        $report->info(
+            "Metrics: performance data goes to [{$driver}], "
+            .($holdsLogs ? 'because the logs go there' : 'the default, because no log goes to a storage that can hold it')
+            .' and ELASTIC_AUDIT_METRICS_DRIVER is not set. Set it to choose another storage that can hold the data: '
+            .implode(', ', $others).'.',
+        );
+    }
+
+    /**
+     * Points at a storage that can hold the data already, else names the package of the storage already chosen, so
+     * nobody is asked to install a second one: a driver that is installed for something else only needs updating.
      */
     private static function missingStore(AuditStores $stores, string $driver): string
     {
         $problem = "Performance monitoring is enabled, but the [{$driver}] driver has no metrics store";
+        $ready   = $stores->drivers(AuditStores::METRICS);
+
+        if ($ready !== []) {
+            $settings = array_map(static fn (string $name): string => "ELASTIC_AUDIT_METRICS_DRIVER={$name}", $ready);
+
+            return "{$problem}. An installed storage can hold performance data: set ".implode(' or ', $settings).'.';
+        }
 
         if (! StorageCatalog::has($driver)) {
             $packages = array_map(
@@ -174,7 +210,7 @@ final class MetricsHealth
 
         $package = StorageCatalog::package($driver);
 
-        foreach ([AuditStores::HTTP, AuditStores::ACTIVITY, AuditStores::METRICS, AuditStores::PROFILES] as $subsystem) {
+        foreach ([AuditStores::HTTP, AuditStores::ACTIVITY, AuditStores::PROFILES] as $subsystem) {
             if ($stores->has($subsystem, $driver)) {
                 return "{$problem}: update {$package} to a version that stores performance data.";
             }

@@ -7,7 +7,8 @@ namespace Tsitsishvili\ElasticAudit\Support;
 use Closure;
 
 /**
- * Collects the results of elastic-audit:health, in the order they are recorded.
+ * Collects the results of elastic-audit:health, in the order they are recorded. A repeated line is
+ * kept once: core and a driver's health check can both check the same queue under --all.
  */
 final class HealthReport
 {
@@ -56,10 +57,16 @@ final class HealthReport
      */
     private function record(string $status, string $message): void
     {
-        $this->checks[] = [
+        $check = [
             'status'  => $status,
             'message' => $message,
         ];
+
+        if (in_array($check, $this->checks, true)) {
+            return;
+        }
+
+        $this->checks[] = $check;
 
         if ($this->printer !== null) {
             ($this->printer)($status, $message);

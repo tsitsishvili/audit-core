@@ -6,7 +6,10 @@ namespace Tsitsishvili\ElasticAudit\Tests\Feature;
 
 use Illuminate\Support\Facades\Artisan;
 use Tsitsishvili\ElasticAudit\Console\ElasticAuditHealthCommand;
+use Tsitsishvili\ElasticAudit\Contracts\HealthCheck;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
+use Tsitsishvili\ElasticAudit\Support\HealthReport;
+use Tsitsishvili\ElasticAudit\Support\QueuedSubsystemHealth;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryActivityLogStore;
 use Tsitsishvili\ElasticAudit\Testing\InMemoryHttpLogStore;
 use Tsitsishvili\ElasticAudit\Testing\TestCase;
@@ -184,6 +187,26 @@ class HealthCheckDriversTest extends TestCase
 
         $this->assertStringNotContainsString('Metrics: queue=', implode("\n", $messages));
         $this->assertStringNotContainsString('Profiles: queue=', implode("\n", $messages));
+    }
+
+    public function test_a_queue_line_a_driver_check_repeats_is_printed_once(): void
+    {
+        config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => 'memory']);
+        $this->useInMemoryMetricsStore();
+
+        // Stands in for a storage driver that also checks the queue under --all.
+        $this->app->instance('tests.queue-health', new class implements HealthCheck
+        {
+            public function run(HealthReport $report, bool $all): void
+            {
+                QueuedSubsystemHealth::check($report, 'Metrics', 'elastic_audit_metrics', 'default');
+            }
+        });
+        $this->app->tag(['tests.queue-health'], 'elastic-audit.health-checks');
+
+        Artisan::call('elastic-audit:health', ['--all' => true]);
+
+        $this->assertSame(1, substr_count(Artisan::output(), 'Metrics: queue=default.'));
     }
 
     /** @return array{int, list<string>} the exit code and the reported messages */

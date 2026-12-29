@@ -18,8 +18,10 @@
 
         // Already ordered by the chosen sort; just cap what gets a chart.
         $ranked = $active->take(12)->values();
-        // The heading describes the trends below it, so it follows what they can show.
-        $trendsHavePercentiles = $ranked->contains(fn (array $row) => collect($row['trend'] ?? [])->contains(fn (array $point) => $point['p75_ms'] !== null));
+        // The heading describes the trends below it, so it follows what they can show. With no trend at all
+        // there is no telling, so it stays as it is.
+        $trendPoints = $ranked->flatMap(fn (array $row) => $row['trend'] ?? []);
+        $trendsShowCalls = $trendPoints->isNotEmpty() && $trendPoints->every(fn (array $point) => $point['p75_ms'] === null);
 
         $rangeLabel = $range === 'custom' ? 'Custom range' : ($ranges[$range]['label'] ?? 'Last 24 hours');
         $worst = $regressed->first();
@@ -208,7 +210,7 @@
         <div id="heaviest" class="ea-panel mt-4 overflow-hidden rounded-lg border">
             <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
                 <div>
-                    <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Slowest functions <span class="text-xs font-normal text-slate-400">breakdown by {{ $trendsHavePercentiles ? 'p75' : 'calls' }}</span></h2>
+                    <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Slowest functions <span class="text-xs font-normal text-slate-400">breakdown by {{ $trendsShowCalls ? 'calls' : 'p75' }}</span></h2>
                     <p class="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
                         Sorted by <span class="font-medium text-slate-500 dark:text-slate-400">{{ $sorts[$sort] ?? 'total time' }}</span>. Expand a row for its trend across the window.
                     </p>
@@ -230,7 +232,8 @@
                 @foreach ($ranked as $index => $row)
                     @php
                         $trend = collect($row['trend'] ?? []);
-                        // Not every store has a percentile per bucket: without any, the trend shows calls.
+                        // Not every store has a percentile per bucket: without any, the trend shows calls. With some,
+                        // a bucket without one had no calls and is drawn as 0.
                         $hasPercentiles = $trend->contains(fn (array $point) => $point['p75_ms'] !== null);
                         $trendKey = $hasPercentiles ? 'p75_ms' : 'count';
                         $peak = (float) ($trend->max($trendKey) ?: 1);
@@ -245,12 +248,7 @@
                             {{-- Sparkline: the shape of the window at a glance, without expanding. --}}
                             <span class="hidden shrink-0 items-end gap-px sm:flex" role="img" title="{{ $sparklineLabel }}" aria-label="{{ $sparklineLabel }}">
                                 @foreach ($trend->take(-14) as $point)
-                                    @if ($point[$trendKey] === null)
-                                        {{-- A bucket with no percentile keeps its place without a bar. --}}
-                                        <span class="w-1"></span>
-                                    @else
-                                        <span class="w-1 rounded-xs bg-indigo-500/70" style="height: {{ max(2, round(($point[$trendKey] / $peak) * 22)) }}px"></span>
-                                    @endif
+                                    <span class="w-1 rounded-xs bg-indigo-500/70" style="height: {{ max(2, round((($point[$trendKey] ?? 0) / $peak) * 22)) }}px"></span>
                                 @endforeach
                             </span>
 
@@ -383,13 +381,12 @@
                             labels: points.map((p) => fmt(p.at)),
                             datasets: [{
                                 label: calls ? 'calls' : `${metric} ms`,
-                                data: points.map((p) => calls ? p.count : p.p75_ms),
+                                data: points.map((p) => calls ? p.count : (p.p75_ms ?? 0)),
                                 borderColor: '#6366f1',
                                 backgroundColor: 'rgba(99, 102, 241, 0.12)',
                                 fill: true,
                                 tension: 0.25,
                                 pointRadius: 0,
-                                spanGaps: true,
                             }],
                         },
                         options: {

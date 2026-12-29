@@ -18,12 +18,13 @@
         $chartLabels = array_map(fn ($bucket) => $bucket->start, $timeBuckets);
         $chartVolume = array_map(fn ($bucket) => $bucket->count, $timeBuckets);
         $chartFailed = array_map(fn ($bucket) => $bucket->failures, $timeBuckets);
-        $chartP95 = array_map(fn ($bucket) => $bucket->p95Ms === null ? null : round($bucket->p95Ms, 2), $timeBuckets);
+        // A bucket without calls has no percentile and is drawn as 0.
+        $chartP95 = array_map(fn ($bucket) => round((float) $bucket->p95Ms, 2), $timeBuckets);
 
         $hasChart = $total > 0 && $timeBuckets !== [];
         // Not every store has a percentile per bucket: a chart without any leaves latency out. With nothing
         // to chart there is no telling, so the title stays as it is.
-        $hasLatency = ! $hasChart || array_filter($chartP95, fn ($value) => $value !== null) !== [];
+        $hasLatency = ! $hasChart || array_filter($timeBuckets, fn ($bucket) => $bucket->p95Ms !== null) !== [];
         $chartTitle = $hasLatency ? 'Throughput and p95 latency' : 'Throughput';
         $perLabel = ($interval ?? '1h') === '1d' ? 'day' : 'hour';
         $rangeLabel = $range === 'custom' ? 'Custom range' : ($ranges[$range]['label'] ?? 'Last 24 hours');
@@ -263,7 +264,7 @@
                             { label: 'transactions', data: @json($chartVolume), backgroundColor: '#6366f1', yAxisID: 'count' },
                             { label: 'failures', data: @json($chartFailed), backgroundColor: '#ef4444', yAxisID: 'count' },
                             @if ($hasLatency)
-                            { label: 'p95 ms', data: @json($chartP95), borderColor: '#f59e0b', type: 'line', tension: 0.25, pointRadius: 0, spanGaps: true, yAxisID: 'latency' },
+                            { label: 'p95 ms', data: @json($chartP95), borderColor: '#f59e0b', type: 'line', tension: 0.25, pointRadius: 0, yAxisID: 'latency' },
                             @endif
                         ],
                     },

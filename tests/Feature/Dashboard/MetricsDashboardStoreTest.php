@@ -145,7 +145,9 @@ class MetricsDashboardStoreTest extends TestCase
         $this->get(route('elastic-audit-metrics.overview', [], false))
             ->assertOk()
             ->assertSee('data-export-name="Throughput and p95 latency"', false)
-            ->assertSee("label: 'p95 ms', data: [null,321]", false)
+            // A bucket without calls is drawn as 0, so an idle hour shows as one.
+            ->assertSee("label: 'p95 ms', data: [0,321]", false)
+            ->assertDontSee('spanGaps', false)
             ->assertSee('latency: {', false);
     }
 
@@ -182,17 +184,28 @@ class MetricsDashboardStoreTest extends TestCase
             ->assertDontSee('breakdown by calls');
     }
 
-    public function test_a_bucket_without_a_percentile_is_left_out_of_a_p75_trend(): void
+    public function test_a_bucket_without_a_percentile_is_drawn_as_zero_in_a_p75_trend(): void
     {
         $this->store->functionStatistics = [$this->functionRow(null, 40.0)];
 
         $this->get(route('elastic-audit-metrics.functions', [], false))
             ->assertOk()
             ->assertSee('data-trend-metric="p75"', false)
-            ->assertSee('&quot;p75_ms&quot;:null', false)
-            ->assertSeeInOrder(['<span class="w-1"></span>', 'style="height: 22px"'], false)
-            ->assertDontSee('style="height: 2px"', false)
+            ->assertSeeInOrder(['style="height: 2px"', 'style="height: 22px"'], false)
+            ->assertDontSee('<span class="w-1"></span>', false)
+            ->assertSee('calls ? p.count : (p.p75_ms ?? 0)', false)
+            ->assertDontSee('spanGaps', false)
             ->assertSee('breakdown by p75');
+    }
+
+    public function test_the_functions_heading_stays_as_it_was_without_a_trend(): void
+    {
+        $this->store->functionStatistics = [['trend' => []] + $this->functionRow(null, null)];
+
+        $this->get(route('elastic-audit-metrics.functions', [], false))
+            ->assertOk()
+            ->assertSee('breakdown by p75')
+            ->assertDontSee('breakdown by calls');
     }
 
     /** @return array<string, array{string}> */

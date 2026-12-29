@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Tsitsishvili\ElasticAudit\Support;
 
+use Tsitsishvili\ElasticAudit\Console\Install\StorageCatalog;
 use Tsitsishvili\ElasticAudit\Contracts\FunctionProfiler;
 use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 
 /**
  * The storage-independent checks of performance monitoring (APM): that a metrics store exists,
- * that the capture, trace and profile settings are valid, and that a profiler extension is loaded.
- * A metrics driver's own health check covers where metrics are written.
+ * that the queues, capture, trace and profile settings are valid, and that a profiler extension is
+ * loaded. A metrics driver's own health check covers where metrics are written.
  */
 final class MetricsHealth
 {
@@ -23,10 +24,10 @@ final class MetricsHealth
         $driver = $stores->driver(AuditStores::METRICS);
 
         if (! Apm::available()) {
-            $report->error(
-                "Performance monitoring is enabled, but the [{$driver}] driver has no metrics store. "
-                .'Install tsitsishvili/elastic-audit or set ELASTIC_AUDIT_METRICS_DRIVER.'
-            );
+            $report->error(self::missingStore($stores, $driver));
+        } elseif ($driver !== 'elasticsearch') {
+            // The Elasticsearch health check runs these itself, so running them here would repeat them.
+            self::checkQueues($report);
         }
 
         $batchSize = filter_var(config('elastic_audit_metrics.batch_size', 100), FILTER_VALIDATE_INT);
@@ -150,6 +151,55 @@ final class MetricsHealth
             } else {
                 $report->success('Profiles: profiler='.$profiler->driver().'.');
             }
+        }
+    }
+
+    /**
+     * Names the package of the storage already chosen, so nobody is asked to install a second one:
+     * a driver that is installed for something else only needs updating.
+     */
+    private static function missingStore(AuditStores $stores, string $driver): string
+    {
+        $problem = "Performance monitoring is enabled, but the [{$driver}] driver has no metrics store";
+
+        if (! StorageCatalog::has($driver)) {
+            $packages = array_map(
+                static fn (string $name): string => StorageCatalog::package($name)." ({$name})",
+                StorageCatalog::drivers(),
+            );
+
+            return "{$problem}. Set ELASTIC_AUDIT_METRICS_DRIVER to the driver of an installed storage package: "
+                .implode(', ', $packages).'.';
+        }
+
+        $package = StorageCatalog::package($driver);
+
+        foreach ([AuditStores::HTTP, AuditStores::ACTIVITY, AuditStores::METRICS, AuditStores::PROFILES] as $subsystem) {
+            if ($stores->has($subsystem, $driver)) {
+                return "{$problem}: update {$package} to a version that stores performance data.";
+            }
+        }
+
+        return "{$problem}. Install {$package} or set ELASTIC_AUDIT_METRICS_DRIVER.";
+    }
+
+    private static function checkQueues(HealthReport $report): void
+    {
+        QueuedSubsystemHealth::check(
+            $report,
+            'Metrics',
+            'elastic_audit_metrics',
+            (string) config('elastic_audit_metrics.queue', 'default'),
+        );
+
+        if ((bool) config('elastic_audit_metrics.profiles.enabled', true)) {
+            QueuedSubsystemHealth::check(
+                $report,
+                'Profiles',
+                'elastic_audit_metrics.profiles',
+                (string) config('elastic_audit_metrics.profiles.queue', 'default'),
+                hasBatchJob: false,
+            );
         }
     }
 

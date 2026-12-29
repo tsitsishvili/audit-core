@@ -51,7 +51,7 @@ class HealthCheckDriversTest extends TestCase
         config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => 'database']);
 
         $message = 'Performance monitoring is enabled, but the [database] driver has no metrics store. '
-            .'Install tsitsishvili/elastic-audit or set ELASTIC_AUDIT_METRICS_DRIVER.';
+            .'Install tsitsishvili/audit-database or set ELASTIC_AUDIT_METRICS_DRIVER.';
 
         $this->artisan('elastic-audit:health')
             ->expectsOutputToContain($message)
@@ -87,5 +87,110 @@ class HealthCheckDriversTest extends TestCase
         $this->artisan('elastic-audit:health')
             ->doesntExpectOutputToContain('has no metrics store')
             ->assertSuccessful();
+    }
+
+    public function test_an_installed_driver_without_a_metrics_store_is_asked_to_update_its_package(): void
+    {
+        $this->app->make(AuditStores::class)
+            ->extend(AuditStores::ACTIVITY, 'database', fn () => new InMemoryActivityLogStore);
+        config([
+            'http_logs.enabled'             => false,
+            'activity_logs.driver'          => 'database',
+            'elastic_audit_metrics.enabled' => true,
+        ]);
+
+        [$status, $messages] = $this->healthChecks();
+
+        $this->assertSame(1, $status);
+        $this->assertContains(
+            'Performance monitoring is enabled, but the [database] driver has no metrics store: '
+            .'update tsitsishvili/audit-database to a version that stores performance data.',
+            $messages,
+        );
+        $this->assertStringNotContainsString('elastic-audit', implode("\n", $messages));
+    }
+
+    public function test_a_driver_that_is_not_installed_is_asked_for_by_its_package_alone(): void
+    {
+        config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => 'elasticsearch']);
+
+        [$status, $messages] = $this->healthChecks();
+
+        $this->assertSame(1, $status);
+        $this->assertContains(
+            'Performance monitoring is enabled, but the [elasticsearch] driver has no metrics store. '
+            .'Install tsitsishvili/elastic-audit or set ELASTIC_AUDIT_METRICS_DRIVER.',
+            $messages,
+        );
+        $this->assertStringNotContainsString('tsitsishvili/audit-', implode("\n", $messages));
+    }
+
+    public function test_a_driver_outside_the_catalog_is_offered_every_storage_package(): void
+    {
+        config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => 'memory']);
+
+        [$status, $messages] = $this->healthChecks();
+
+        $this->assertSame(1, $status);
+        $this->assertContains(
+            'Performance monitoring is enabled, but the [memory] driver has no metrics store. '
+            .'Set ELASTIC_AUDIT_METRICS_DRIVER to the driver of an installed storage package: '
+            .'tsitsishvili/elastic-audit (elasticsearch), tsitsishvili/audit-database (database), '
+            .'tsitsishvili/audit-file (file).',
+            $messages,
+        );
+    }
+
+    public function test_core_checks_the_queues_of_a_driver_other_than_elasticsearch(): void
+    {
+        config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => 'memory']);
+        $this->useInMemoryMetricsStore();
+
+        [, $messages] = $this->healthChecks();
+
+        $this->assertContains('Metrics: queue=default.', $messages);
+        $this->assertContains('Metrics: retention_days=30.', $messages);
+        $this->assertContains('Profiles: queue=default.', $messages);
+        $this->assertContains('Profiles: retention_days=7.', $messages);
+
+        config(['elastic_audit_metrics.queue' => '']);
+        [$status, $messages] = $this->healthChecks();
+
+        $this->assertSame(1, $status);
+        $this->assertContains('Metrics: queue name is empty.', $messages);
+    }
+
+    public function test_the_profiles_queue_is_not_checked_when_profiles_are_disabled(): void
+    {
+        config([
+            'elastic_audit_metrics.enabled'          => true,
+            'elastic_audit_metrics.driver'           => 'memory',
+            'elastic_audit_metrics.profiles.enabled' => false,
+        ]);
+        $this->useInMemoryMetricsStore();
+
+        [, $messages] = $this->healthChecks();
+
+        $this->assertContains('Metrics: queue=default.', $messages);
+        $this->assertNotContains('Profiles: queue=default.', $messages);
+    }
+
+    public function test_core_leaves_the_elasticsearch_queues_to_its_health_check(): void
+    {
+        config(['elastic_audit_metrics.enabled' => true, 'elastic_audit_metrics.driver' => 'elasticsearch']);
+        $this->useInMemoryMetricsStore();
+
+        [, $messages] = $this->healthChecks();
+
+        $this->assertStringNotContainsString('Metrics: queue=', implode("\n", $messages));
+        $this->assertStringNotContainsString('Profiles: queue=', implode("\n", $messages));
+    }
+
+    /** @return array{int, list<string>} the exit code and the reported messages */
+    private function healthChecks(): array
+    {
+        $status = Artisan::call('elastic-audit:health', ['--json' => true]);
+
+        return [$status, array_column(json_decode(Artisan::output(), true)['checks'], 'message')];
     }
 }

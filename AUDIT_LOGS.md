@@ -772,7 +772,8 @@ The dashboards and the MCP tools read the same records from every driver. On the
   through `search.max_buckets`), a range whose start is after its end, and an `app.timezone` whose UTC offset is not a
   whole number of quarter hours. The dashboard then shows its generic "Failed to query the audit log store" error.
 - **Performance data.** The filter, grouping and filter list differences above apply to
-  [performance data](METRICS.md#differences-between-storages) too. Percentiles over the whole window are exact
+  [performance data](METRICS.md#differences-between-storages) too, except that transaction and function names group
+  exactly: on MySQL and MariaDB the metrics table's `name` column has a binary collation. Percentiles over the whole window are exact
   nearest-rank values, and there is no percentile per time bucket, in the overview chart or in a function's trend.
 - **The trace page without performance monitoring.** Trace search and the trace page stay available while the
   performance dashboard is enabled, and show a trace's HTTP and activity rows. Timed spans, the Performance pages and

@@ -47,8 +47,8 @@ to alter application behavior. It:
   headers (except validated W3C context), query strings, URL credentials, mail/notification content, cache keys, Redis
   arguments, audit identifiers, and error details are never copied into metrics. Inline SQL literals are replaced,
   scheduled command text is hashed by default, and unmatched requests never store their user-controlled path.
-- Stores sampled PHP profiles in a separate index with bounded payload size and unindexed raw payloads. Source paths
-  are omitted by default; enabling profile path capture or scheduled-task descriptions is an explicit security review
+- Stores sampled PHP profiles apart from transactions and spans, in an index, table or directory of their own, with
+  bounded payload size and unindexed raw payloads. Source paths are omitted by default; enabling profile path capture or scheduled-task descriptions is an explicit security review
   decision. Profile access is protected by the shared dashboard authorization callback.
 
 The consuming application remains responsible for:

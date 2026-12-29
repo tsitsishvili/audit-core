@@ -34,8 +34,12 @@ transaction is one record.
 
 - **Database:** the metrics table grows fast. Control it with sampling rates, `min_duration_ms` and retention, and
   [schedule the prune commands](#operations-and-testing). Nothing else deletes expired records.
-- **Log files:** every Performance page reads all the records in its time window, so it slows down as traffic grows.
+- **Log files:** a Performance page reads all the records in its time window, so it slows down as traffic grows.
   Schedule the prune commands here too.
+
+The transaction list has no time window until From and To are set, as when it is opened from the navigation or with
+Browse transactions. Then Elasticsearch pages through the result, the database counts every retained transaction, and
+the file driver reads every retained day.
 
 PHP profiles go to the same storage as the rest of the performance data. The setting is `elastic_audit_metrics.driver`
 (`ELASTIC_AUDIT_METRICS_DRIVER`). Do not confuse it with `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP profiler
@@ -59,8 +63,17 @@ driver even when activity logs are switched off (`ACTIVITY_LOGS_ENABLED=false`):
 driver and the installed storage, not at the switch. Set `ELASTIC_AUDIT_METRICS_DRIVER` to choose for yourself, for example to keep logs and performance data in
 different storages.
 
-A published `config/elastic_audit_metrics.php` from before 1.5 has `elasticsearch` as its default, and keeps it.
-Changing the driver starts an empty store: the old data stays where it was.
+A published `config/elastic_audit_metrics.php` keeps `elasticsearch` only if it contains this line (the spacing may
+differ), as files published by `audit-core` 1.1 to 1.4 do:
+
+```php
+'driver' => env('ELASTIC_AUDIT_METRICS_DRIVER', 'elasticsearch'),
+```
+
+A file without a `driver` key, such as one published by `elastic-audit` up to 6.x, follows the logs.
+
+When more than one installed storage can hold performance data and none is set, `elastic-audit:health` says which one is
+in use. Changing the driver starts an empty store: the old data stays where it was.
 
 ## Enable and provision
 

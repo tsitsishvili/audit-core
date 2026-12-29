@@ -3,8 +3,8 @@
 return [
     /*
      * Automatic application performance monitoring. Transactions and spans
-     * are written to the metrics index; sampled call stacks are written to a
-     * separate profiles index. The master switch is deliberately off by
+     * are written to the metrics store; sampled call stacks are written to a
+     * separate profile store. The master switch is deliberately off by
      * default so installing this package never changes production load.
      */
     'enabled' => env('ELASTIC_AUDIT_METRICS_ENABLED', false),

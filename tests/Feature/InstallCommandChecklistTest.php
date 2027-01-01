@@ -21,7 +21,7 @@ class InstallCommandChecklistTest extends TestCase
     private const FEATURES = [
         'activity' => 'Activity logs   model changes and who made them',
         'http'     => 'HTTP logs       outgoing calls and incoming callbacks',
-        'metrics'  => 'Performance     requests, queries, jobs (APM); needs Elasticsearch',
+        'metrics'  => 'Performance     requests, queries, jobs (APM)',
         'profiles' => 'PHP profiles    part of Performance; needs Excimer or XHProf',
         'mcp'      => 'MCP server      ask Claude/ChatGPT; needs laravel/mcp',
     ];
@@ -51,16 +51,60 @@ class InstallCommandChecklistTest extends TestCase
         );
     }
 
-    public function test_ticking_performance_fetches_the_elasticsearch_driver_without_a_storage_question(): void
+    public function test_ticking_performance_with_no_storage_asks_which_to_install(): void
     {
         $this->useInstallers();
 
         $this->artisan('elastic-audit:install')
             ->expectsChoice(self::CHECKLIST, ['metrics'], self::FEATURES)
+            ->expectsChoice(self::STORAGE, ['database'], self::TABLE)
             ->assertExitCode(0);
 
-        $this->assertSame([[['tsitsishvili/elastic-audit'], 'global']], $this->composer()->runs);
-        $this->assertSame([[['--metrics', '--after-fetch=checklist'], true]], $this->secondRun()->runs);
+        $this->assertSame([[['tsitsishvili/audit-database'], 'global']], $this->composer()->runs);
+        $this->assertSame([[['--metrics', '--metrics-driver=database', '--after-fetch=checklist'], true]], $this->secondRun()->runs);
+    }
+
+    public function test_performance_with_no_storage_needs_one_picked(): void
+    {
+        $this->useInstallers();
+
+        $this->artisan('elastic-audit:install', ['--metrics' => true])
+            ->expectsChoice(self::STORAGE, [], self::TABLE)
+            ->expectsOutputToContain('Pick at least one storage.')
+            ->assertExitCode(1);
+
+        $this->assertSame([], $this->composer()->runs);
+    }
+
+    public function test_ticking_performance_asks_no_storage_question_when_an_installed_storage_holds_it(): void
+    {
+        [$elasticsearch] = $this->useInstallers(new StandInInstaller('elasticsearch', 'Elasticsearch'));
+        $this->holdPerformance('elasticsearch');
+
+        // An unexpected question fails the test.
+        $this->artisan('elastic-audit:install')
+            ->expectsChoice(self::CHECKLIST, ['metrics'], self::FEATURES)
+            ->assertSuccessful();
+
+        $this->assertSame([['metrics']], $elasticsearch->setUps);
+    }
+
+    public function test_performance_can_go_to_a_ticked_storage_beside_an_installed_one(): void
+    {
+        $this->useInstallers(new StandInInstaller('elasticsearch', 'Elasticsearch'));
+        $this->holdPerformance('elasticsearch');
+
+        $this->artisan('elastic-audit:install', ['--http' => true, '--metrics' => true])
+            ->expectsChoice(self::STORAGE, ['elasticsearch', 'file'], ['elasticsearch' => 'Elasticsearch (installed)'] + self::TABLE)
+            ->expectsChoice(self::HTTP_STORAGE, 'elasticsearch', ['elasticsearch' => 'Elasticsearch', 'file' => 'Log files'])
+            ->expectsChoice('Where should performance data be stored?', 'file', ['elasticsearch' => 'Elasticsearch', 'file' => 'Log files'])
+            ->assertExitCode(0);
+
+        $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
+        $this->assertSame(
+            [[['--http', '--metrics', '--http-driver=elasticsearch', '--metrics-driver=file', '--after-fetch=options'], true]],
+            $this->secondRun()->runs,
+        );
     }
 
     public function test_installed_storage_is_shown_installed_and_stays_whatever_is_unticked(): void
@@ -155,7 +199,7 @@ class InstallCommandChecklistTest extends TestCase
         $this->assertArrayNotHasKey('ACTIVITY_LOGS_ENABLED', $this->env('.env'));
     }
 
-    public function test_ticking_performance_and_a_missing_storage_fetches_both_at_once(): void
+    public function test_ticking_performance_and_a_missing_storage_fetches_that_storage_only(): void
     {
         $this->useInstallers();
 
@@ -164,23 +208,25 @@ class InstallCommandChecklistTest extends TestCase
             ->expectsChoice(self::STORAGE, ['file'], self::TABLE)
             ->assertExitCode(0);
 
-        $this->assertSame([[['tsitsishvili/audit-file', 'tsitsishvili/elastic-audit'], 'global']], $this->composer()->runs);
+        $this->assertSame([[['tsitsishvili/audit-file'], 'global']], $this->composer()->runs);
         $this->assertSame(
-            [[['--http', '--metrics', '--http-driver=file', '--after-fetch=checklist'], true]],
+            [[['--http', '--metrics', '--http-driver=file', '--metrics-driver=file', '--after-fetch=checklist'], true]],
             $this->secondRun()->runs,
         );
     }
 
-    public function test_the_performance_hint_leaves_elasticsearch_out_once_a_metrics_store_is_registered(): void
+    public function test_the_performance_hint_is_the_same_with_and_without_a_metrics_store(): void
     {
         $this->useInstallers();
-        $this->useInMemoryMetricsStore();
-
-        $features            = self::FEATURES;
-        $features['metrics'] = 'Performance     requests, queries, jobs (APM)';
 
         $this->artisan('elastic-audit:install')
-            ->expectsChoice(self::CHECKLIST, ['metrics'], $features)
+            ->expectsChoice(self::CHECKLIST, ['mcp'], self::FEATURES)
+            ->assertSuccessful();
+
+        $this->useInMemoryMetricsStore();
+
+        $this->artisan('elastic-audit:install')
+            ->expectsChoice(self::CHECKLIST, ['metrics'], self::FEATURES)
             ->assertSuccessful();
 
         $this->assertSame([], $this->composer()->runs);

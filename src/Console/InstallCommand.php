@@ -91,10 +91,22 @@ class InstallCommand extends Command
         ],
     ];
 
-    /** The driver of the Elasticsearch storage, the default for the logs. */
+    /** The same for Performance, whose storage follows other rules than the logs'. PHP profiles share it. */
+    private const METRICS_STORAGE = [
+        'subsystem' => AuditStores::METRICS,
+        'option'    => 'metrics-driver',
+        'question'  => 'Where should performance data be stored?',
+        'env'       => 'ELASTIC_AUDIT_METRICS_DRIVER',
+        'config'    => 'elastic_audit_metrics.driver',
+    ];
+
+    /** Every feature with a driver option and setting of its own. */
+    private const DRIVER_SETTINGS = self::CHOSEN_STORAGE + ['metrics' => self::METRICS_STORAGE];
+
+    /** The driver of the Elasticsearch storage, the default when nothing else was chosen. */
     private const ELASTICSEARCH = 'elasticsearch';
 
-    /** Features stored by the metrics driver, so offered only when its store is registered or can be fetched. */
+    /** Features stored by the metrics driver, so offered only when a storage can hold them or can be fetched. */
     private const METRICS_FEATURES = ['metrics', 'profiles'];
 
     /** The "What's left" line for the health check, listed once after every storage's steps. */
@@ -122,6 +134,7 @@ class InstallCommand extends Command
         {--mcp : Set up the MCP server}
         {--http-driver= : Storage for HTTP logs}
         {--activity-driver= : Storage for activity logs}
+        {--metrics-driver= : Storage for performance data and PHP profiles}
         {--no-elasticsearch : Skip the Elasticsearch steps and print them instead}
         {--storage=* : Storage to install as well, without making it the default for any log}
         {--composer=global : Absolute path to the Composer binary which should be used to install packages}
@@ -153,7 +166,7 @@ class InstallCommand extends Command
         }
 
         if (array_filter(self::METRICS_FEATURES, fn (string $feature): bool => (bool) $this->option($feature) && ! in_array($feature, $offered, true)) !== []) {
-            $this->error('Performance and PHP profiles need a metrics store. Install one with composer require tsitsishvili/elastic-audit, or leave out --metrics and --profiles.');
+            $this->error("Performance and PHP profiles need a metrics store, and nothing provides one for the [{$this->metricsDriver()}] storage driver. Name a storage with --metrics-driver, or leave out --metrics and --profiles.");
 
             return self::FAILURE;
         }
@@ -161,7 +174,7 @@ class InstallCommand extends Command
         $flagged = array_values(array_filter(
             $offered,
             fn (string $feature): bool => (bool) $this->option($feature)
-                || ((bool) $this->option('all') && $this->allIncludes($feature)),
+                || ((bool) $this->option('all') && $this->allIncludes($feature, $installers)),
         ));
 
         if ($flagged === [] && ! $this->input->isInteractive()) {
@@ -175,21 +188,39 @@ class InstallCommand extends Command
         $features  = $this->withPerformanceForProfiles($flagged === [] ? $this->askFeatures($offered) : $flagged);
         $storages  = $this->askStorages($features, $installers);
         $drivers   = $this->chooseDrivers($features, $storages, $installers);
-        $extra     = $this->extraStorages($drivers, $storages, $installers);
-        $packages  = $this->missingPackages($this->namedFeatures($features, $checklist), $drivers, $extra, $installers);
+
+        if (($unusable = $this->unusableMetricsDriver($drivers['metrics'] ?? null, $installers)) !== null) {
+            $this->error($unusable);
+
+            return self::FAILURE;
+        }
+
+        $extra    = $this->extraStorages($drivers, $storages, $installers);
+        $packages = $this->missingPackages($this->namedFeatures($features, $checklist), $drivers, $extra, $installers);
 
         // Before anything is published or written: a failed fetch leaves the application as it was, and the second run
         // inherits this process's environment, so it would not see a value written to .env now.
         if ($packages !== []) {
+            // This run is the one after the fetch, and the package it brought is still too old.
+            if ($this->option('after-fetch') !== null && isset($drivers['metrics']) && $this->isStale($drivers['metrics'], $installers)) {
+                $package = StorageCatalog::package($drivers['metrics']);
+                $this->error(
+                    "{$package} is installed, but this version cannot store performance data. "
+                    ."Update {$package} to a version that can, then run php artisan elastic-audit:install again.",
+                );
+
+                return self::FAILURE;
+            }
+
             return $this->fetch(
                 $packages,
-                $this->secondRunArguments($features, $drivers, $extra, $checklist),
+                $this->secondRunArguments($features, $drivers, $extra, $installers, $checklist),
             );
         }
 
         $perDriver = $this->featuresPerDriver($drivers, $installers);
         // Installed for another environment: its files are published, but it is not asked for values or set up.
-        $unused = array_values(array_diff($extra, $drivers));
+        $unused = $extra;
         $values = [];
 
         foreach (array_keys($perDriver) as $driver) {
@@ -332,35 +363,48 @@ class InstallCommand extends Command
     }
 
     /**
-     * The features that can be set up, in table order. Performance and PHP profiles are among them without a metrics
-     * store when the metrics driver is Elasticsearch, because its package can be fetched.
+     * The features that can be set up, in table order. Performance and PHP profiles are left out only when the metrics
+     * driver is set to one that has no store and no package to fetch, and --metrics-driver names no other.
      *
      * @return list<string>
      */
     private function offeredFeatures(): array
     {
+        $configured  = $this->configuredMetricsDriver();
+        $performance = $configured === null
+            || StorageCatalog::has($configured)
+            || $this->holdsPerformance($configured)
+            || $this->option(self::METRICS_STORAGE['option']) !== null;
+
         return array_values(array_filter(
             array_keys(self::FEATURES),
-            fn (string $feature): bool => $this->supportsFeature($feature)
-                || $this->metricsDriver() === self::ELASTICSEARCH,
+            fn (string $feature): bool => $performance || ! in_array($feature, self::METRICS_FEATURES, true),
         ));
     }
 
-    /** Whether the installed packages can store the feature. */
-    private function supportsFeature(string $feature): bool
+    /**
+     * Whether --all sets the feature up. Performance and PHP profiles only when --metrics-driver names their storage or
+     * when one that is installed already can hold them, not counting a storage that --storage names, because that is
+     * meant for another environment.
+     *
+     * @param  array<string, StorageInstaller>  $installers
+     */
+    private function allIncludes(string $feature, array $installers): bool
     {
-        return ! in_array($feature, self::METRICS_FEATURES, true) || $this->hasMetricsStore();
+        if (! in_array($feature, self::METRICS_FEATURES, true) || $this->option(self::METRICS_STORAGE['option']) !== null) {
+            return true;
+        }
+
+        // The driver in use counts without an installer too: it can be an application's own store.
+        $drivers = array_diff([$this->metricsDriver(), ...$this->installedDrivers($installers)], $this->option('storage'));
+
+        return array_filter($drivers, $this->holdsPerformance(...)) !== [];
     }
 
-    /**
-     * Whether --all sets the feature up: not Performance and PHP profiles when --storage names the storage that holds
-     * them, because that storage is meant for another environment.
-     */
-    private function allIncludes(string $feature): bool
+    /** Whether --all alone asks for Performance, which fetches nothing for it unless --metrics-driver is given. */
+    private function performanceOnlyByAll(): bool
     {
-        return $this->supportsFeature($feature)
-            && ! (in_array($feature, self::METRICS_FEATURES, true)
-                && in_array($this->metricsDriver(), $this->option('storage'), true));
+        return $this->option('all') && ! $this->option('metrics') && ! $this->option('profiles');
     }
 
     private function metricsDriver(): string
@@ -368,9 +412,36 @@ class InstallCommand extends Command
         return $this->laravel->make(AuditStores::class)->driver(AuditStores::METRICS);
     }
 
-    private function hasMetricsStore(): bool
+    /** The metrics driver the application set, or null when it set none. */
+    private function configuredMetricsDriver(): ?string
     {
-        return $this->laravel->make(AuditStores::class)->has(AuditStores::METRICS, $this->metricsDriver());
+        return ((string) config(self::METRICS_STORAGE['config'])) ?: null;
+    }
+
+    /** Whether a metrics store is registered for the driver. */
+    private function holdsPerformance(string $driver): bool
+    {
+        return $this->laravel->make(AuditStores::class)->has(AuditStores::METRICS, $driver);
+    }
+
+    /**
+     * Whether performance data goes to a store without an installer, such as an application's own.
+     *
+     * @param  array<string, StorageInstaller>  $installers
+     */
+    private function hasOwnMetricsStore(array $installers): bool
+    {
+        return $this->holdsPerformance($this->metricsDriver()) && ! isset($installers[$this->metricsDriver()]);
+    }
+
+    /**
+     * Whether the driver's storage is installed in a version that cannot hold performance data.
+     *
+     * @param  array<string, StorageInstaller>  $installers
+     */
+    private function isStale(string $driver, array $installers): bool
+    {
+        return isset($installers[$driver]) && ! $this->holdsPerformance($driver);
     }
 
     /**
@@ -384,7 +455,7 @@ class InstallCommand extends Command
         $known     = $this->knownDrivers($installers);
         $available = 'Available: '.implode(', ', $known).'.';
 
-        foreach (self::CHOSEN_STORAGE as $feature => $storage) {
+        foreach (self::DRIVER_SETTINGS as $feature => $storage) {
             $driver = $this->option($storage['option']);
 
             if ($driver !== null && ! in_array($driver, $known, true)) {
@@ -402,16 +473,24 @@ class InstallCommand extends Command
     }
 
     /**
+     * The error for a chosen metrics driver that has no store and no package that could bring one, or null.
+     *
+     * @param  array<string, StorageInstaller>  $installers
+     */
+    private function unusableMetricsDriver(?string $driver, array $installers): ?string
+    {
+        return $driver !== null && ! StorageCatalog::has($driver) && $this->isStale($driver, $installers)
+            ? "The [{$driver}] storage driver cannot store performance data. Name another storage with --metrics-driver, or leave out --metrics and --profiles."
+            : null;
+    }
+
+    /**
      * @param  list<string>  $offered
      * @return array<int|string>
      */
     private function askFeatures(array $offered): array
     {
         $features = array_intersect_key(self::FEATURES, array_flip($offered));
-
-        if (isset($features['metrics']) && ! $this->hasMetricsStore()) {
-            $features['metrics']['hint'] .= '; needs Elasticsearch';
-        }
 
         return multiselect(
             label: 'Which features do you want to set up?',
@@ -425,8 +504,9 @@ class InstallCommand extends Command
     }
 
     /**
-     * Ask which storages to install, when a chosen log feature has no driver option and a storage of the table is not
-     * installed. An installed storage stays available whatever is unticked. A second run never fetches, so never asks.
+     * Ask which storages to install, when a storage of the table is not installed and either a chosen log feature has no
+     * driver option or Performance has nowhere to go. An installed storage stays available whatever is unticked. A
+     * second run never fetches, so never asks.
      *
      * @param  list<string>  $features
      * @param  array<string, StorageInstaller>  $installers
@@ -438,11 +518,12 @@ class InstallCommand extends Command
         $installed = array_values(array_intersect($known, $this->installedDrivers($installers)));
         $logs      = array_intersect_key(self::CHOSEN_STORAGE, array_flip($features));
         $undecided = array_filter($logs, fn (array $storage): bool => $this->option($storage['option']) === null);
+        $homeless  = in_array('metrics', $features, true) && $this->performanceIsHomeless($logs, $installers);
 
         if (
             ! $this->input->isInteractive()
             || $this->option('after-fetch') !== null
-            || $undecided === []
+            || ($undecided === [] && ! $homeless)
             || array_diff(StorageCatalog::drivers(), $installed) === []
         ) {
             return $installed;
@@ -459,11 +540,30 @@ class InstallCommand extends Command
             label: 'Which storage do you want to install?',
             options: $options,
             default: $installed,
-            required: $installed === [] && $this->lacksStore($undecided) ? 'Pick at least one storage.' : false,
+            required: $homeless || ($installed === [] && $this->lacksStore($undecided)) ? 'Pick at least one storage.' : false,
             hint: 'Use the space bar to select. Tick more than one to use different storage per environment.',
         );
 
         return array_values(array_intersect($known, [...$ticked, ...$installed]));
+    }
+
+    /**
+     * Whether performance data has nowhere to go yet: no option names its storage, no installed storage can hold it now
+     * or after an update, no log's option names a storage to fetch, and the application has no store of its own.
+     *
+     * @param  array<string, array{option: string, ...}>  $logs  entries of CHOSEN_STORAGE
+     * @param  array<string, StorageInstaller>  $installers
+     */
+    private function performanceIsHomeless(array $logs, array $installers): bool
+    {
+        $named = array_filter(array_map(fn (array $storage): ?string => $this->option($storage['option']), $logs));
+
+        return $this->option(self::METRICS_STORAGE['option']) === null
+            && ! $this->hasOwnMetricsStore($installers)
+            && array_filter(
+                [...$this->installedDrivers($installers), ...array_values($named)],
+                fn (string $driver): bool => StorageCatalog::has($driver) || $this->holdsPerformance($driver),
+            ) === [];
     }
 
     /**
@@ -492,9 +592,10 @@ class InstallCommand extends Command
     }
 
     /**
-     * The driver of each chosen feature that stores data, in table order. Metrics and profiles use the metrics driver; the
-     * logs use their --*-driver option, else the answer to the storage question, else the default. A log feature with
-     * no option has no driver when no storage is left for it or when it already uses a store of the application's own.
+     * The driver of each chosen feature that stores data: its --*-driver option, else the answer to the storage
+     * question, else the default. PHP profiles use the driver of Performance, which is chosen after the logs' because it
+     * follows them. A feature with no option has no driver when it already uses a store of the application's own, and a
+     * log also when no storage is left for it.
      *
      * @param  list<string>  $features
      * @param  list<string>  $storages  the available drivers
@@ -505,15 +606,137 @@ class InstallCommand extends Command
     {
         $drivers = [];
 
-        foreach ($features as $feature) {
-            if (in_array($feature, self::METRICS_FEATURES, true)) {
-                $drivers[$feature] = $this->metricsDriver();
-            } elseif (isset(self::CHOSEN_STORAGE[$feature])) {
-                $driver = $this->chooseDriver(self::CHOSEN_STORAGE[$feature], $storages, $installers);
+        foreach (array_intersect_key(self::CHOSEN_STORAGE, array_flip($features)) as $feature => $storage) {
+            $driver = $this->chooseDriver($storage, $storages, $installers);
 
-                if ($driver !== null) {
-                    $drivers[$feature] = $driver;
-                }
+            if ($driver !== null) {
+                $drivers[$feature] = $driver;
+            }
+        }
+
+        $metrics = $this->chooseMetricsDriver($features, $storages, $installers, $drivers);
+
+        return $metrics === null
+            ? $drivers
+            : $drivers + array_fill_keys(array_values(array_intersect($features, self::METRICS_FEATURES)), $metrics);
+    }
+
+    /**
+     * The storage for performance data: the option, else a storage that can hold it now or is fetched in this run, asked
+     * for when there are several and the run is interactive, else an installed storage that has to be updated first. With
+     * no storage at all, the configured one, else the logs', else Elasticsearch. Null when Performance is not chosen, and
+     * when a store of the application's own holds the data, which is left alone.
+     *
+     * @param  list<string>  $features
+     * @param  list<string>  $storages  the available drivers
+     * @param  array<string, StorageInstaller>  $installers
+     * @param  array<string, string>  $logDrivers  per chosen log feature, its storage driver
+     */
+    private function chooseMetricsDriver(array $features, array $storages, array $installers, array $logDrivers): ?string
+    {
+        if (! in_array('metrics', $features, true)) {
+            return null;
+        }
+
+        if ($this->option(self::METRICS_STORAGE['option']) !== null) {
+            return (string) $this->option(self::METRICS_STORAGE['option']);
+        }
+
+        if ($this->hasOwnMetricsStore($installers)) {
+            return null;
+        }
+
+        $candidates = array_values(array_intersect($this->knownDrivers($installers), [...$storages, ...array_values($logDrivers)]));
+
+        if ($this->performanceOnlyByAll()) {
+            $candidates = array_values(array_diff($candidates, $this->option('storage')));
+        }
+
+        // A storage fetched in this run arrives in a version that can hold performance data.
+        $ready = array_values(array_filter($candidates, fn (string $driver): bool => ! $this->isStale($driver, $installers)));
+
+        if (count($ready) > 1 && $this->input->isInteractive()) {
+            return (string) select(
+                label: self::METRICS_STORAGE['question'],
+                options: array_combine($ready, array_map(fn (string $driver): string => $this->storageLabel($driver, $installers), $ready)),
+                default: $this->defaultMetricsDriver($ready, $installers, $logDrivers),
+            );
+        }
+
+        $stale = array_values(array_filter($candidates, StorageCatalog::has(...)));
+
+        if ($ready !== [] || $stale !== []) {
+            return $this->defaultMetricsDriver($ready !== [] ? $ready : $stale, $installers, $logDrivers);
+        }
+
+        $configured = $this->configuredMetricsDriver();
+
+        return $configured !== null && StorageCatalog::has($configured) ? $configured : $this->configuredLogStorage();
+    }
+
+    /**
+     * The storage the activity logs, else the HTTP logs, are set to although it is not installed, else Elasticsearch.
+     * An unset log reads as Elasticsearch, so that says nothing about where the logs go.
+     */
+    private function configuredLogStorage(): string
+    {
+        $stores = $this->laravel->make(AuditStores::class);
+
+        foreach (self::CHOSEN_STORAGE as ['subsystem' => $subsystem]) {
+            $driver = $stores->driver($subsystem);
+
+            if ($driver !== self::ELASTICSEARCH && StorageCatalog::has($driver)) {
+                return $driver;
+            }
+        }
+
+        return self::ELASTICSEARCH;
+    }
+
+    /**
+     * The configured driver, else the activity logs', else the HTTP logs', else the one in use without a setting, else
+     * Elasticsearch, else the first candidate. That is the order at run time, so a run that moves only the HTTP logs
+     * does not move performance data kept with the activity logs. As for the logs, a storage named by
+     * --storage is meant for another environment, so it is a default only when it is installed and in use already, when a
+     * log uses it in this one, or when nothing else is left.
+     *
+     * @param  non-empty-list<string>  $candidates
+     * @param  array<string, StorageInstaller>  $installers
+     * @param  array<string, string>  $logDrivers  per chosen log feature, its storage driver
+     */
+    private function defaultMetricsDriver(array $candidates, array $installers, array $logDrivers): string
+    {
+        $free = array_values(array_diff($candidates, $this->option('storage')));
+
+        foreach ([$this->configuredMetricsDriver(), ...$this->logStorages($logDrivers), $this->metricsDriver()] as $driver) {
+            $inUse = isset($installers[(string) $driver]) || in_array($driver, $logDrivers, true);
+
+            if ($driver !== null && in_array($driver, $inUse ? $candidates : $free, true)) {
+                return $driver;
+            }
+        }
+
+        return in_array(self::ELASTICSEARCH, $free, true) ? self::ELASTICSEARCH : ($free[0] ?? $candidates[0]);
+    }
+
+    /**
+     * Where the logs go after this run, activity logs first: the driver chosen in it, else the one a log uses now. An
+     * unset log reads as Elasticsearch, so that one counts only when its store is registered.
+     *
+     * @param  array<string, string>  $logDrivers  per chosen log feature, its storage driver
+     * @return list<string>
+     */
+    private function logStorages(array $logDrivers): array
+    {
+        $stores  = $this->laravel->make(AuditStores::class);
+        $drivers = [];
+
+        foreach (self::CHOSEN_STORAGE as $feature => ['subsystem' => $subsystem]) {
+            $current = $stores->driver($subsystem);
+            $driver  = $logDrivers[$feature] ?? ($stores->has($subsystem, $current) ? $current : null);
+
+            if ($driver !== null) {
+                $drivers[] = $driver;
             }
         }
 
@@ -575,7 +798,7 @@ class InstallCommand extends Command
     }
 
     /**
-     * The --storage values and the storages ticked to be installed that no chosen log feature uses, each once.
+     * The --storage values and the storages ticked to be installed that no chosen feature uses, each once.
      *
      * @param  array<string, string>  $drivers  per feature, its storage driver
      * @param  list<string>  $storages  the available drivers
@@ -588,7 +811,7 @@ class InstallCommand extends Command
 
         return array_values(array_diff(
             array_intersect($this->knownDrivers($installers), [...$this->option('storage'), ...$ticked]),
-            array_intersect_key($drivers, self::CHOSEN_STORAGE),
+            $drivers,
         ));
     }
 
@@ -609,8 +832,8 @@ class InstallCommand extends Command
     }
 
     /**
-     * The Composer packages this run needs and does not have. Only features named one by one fetch theirs; --all sets
-     * up what the installed packages support.
+     * The Composer packages this run needs and does not have. The storage chosen for performance data is needed again
+     * when it is installed in a version that cannot hold them, which updates it.
      *
      * @param  list<string>  $named  the developer's own answer, from namedFeatures()
      * @param  array<string, string>  $drivers  per feature, its storage driver
@@ -620,50 +843,52 @@ class InstallCommand extends Command
      */
     private function missingPackages(array $named, array $drivers, array $extraStorages, array $installers): array
     {
-        $storeMissing = array_intersect(self::METRICS_FEATURES, $named) !== []
-            && $this->metricsDriver() === self::ELASTICSEARCH
-            && ! $this->hasMetricsStore();
+        $metrics   = $drivers['metrics'] ?? null;
+        $installed = $this->installedDrivers($installers);
 
         // A second run lists a laravel/mcp that is still missing under "What's left": the check for it reads Composer's
         // installed packages, not what discovery loaded, so the "not loaded" error would point the wrong way.
         $mcpNamed = in_array('mcp', $named, true) && $this->option('after-fetch') === null;
 
         return RequiredPackages::for(
-            storages: [...array_values(array_intersect_key($drivers, self::CHOSEN_STORAGE)), ...$extraStorages],
-            installed: $this->installedDrivers($installers),
-            metricsStoreMissing: $storeMissing,
+            storages: [...array_values($drivers), ...$extraStorages],
+            installed: $metrics !== null && $this->isStale($metrics, $installers) ? array_values(array_diff($installed, [$metrics])) : $installed,
             mcpMissing: $mcpNamed && ! ElasticAuditMcp::laravelMcpSupported(),
         );
     }
 
     /**
-     * This run's answers as options, for the run that finishes the setup.
+     * This run's answers as options, for the run that finishes the setup. Every --storage value is among them, also one
+     * that a feature uses: without it, the second run could make that storage the default for something else.
      *
      * @param  list<string>  $features
      * @param  array<string, string>  $drivers  per feature, its storage driver
-     * @param  list<string>  $extraStorages  storages to install that no chosen log feature uses
+     * @param  list<string>  $extraStorages  storages to install that no chosen feature uses
+     * @param  array<string, StorageInstaller>  $installers
      * @param  bool  $checklist  whether the features came from the checklist
      * @return list<string>
      */
-    private function secondRunArguments(array $features, array $drivers, array $extraStorages, bool $checklist): array
+    private function secondRunArguments(array $features, array $drivers, array $extraStorages, array $installers, bool $checklist): array
     {
         $arguments = array_map(
             fn (string $option): string => "--{$option}",
             $this->namedFeatures($features, $checklist),
         );
 
-        foreach (self::CHOSEN_STORAGE as $feature => $storage) {
+        foreach (self::DRIVER_SETTINGS as $feature => $storage) {
             if (isset($drivers[$feature])) {
                 $arguments[] = "--{$storage['option']}={$drivers[$feature]}";
             }
         }
+
+        $storages = array_intersect($this->knownDrivers($installers), [...$this->option('storage'), ...$extraStorages]);
 
         // Decides which .env file the second run reads and writes.
         $environment = (string) $this->option('env');
 
         return [
             ...$arguments,
-            ...array_map(fn (string $driver): string => "--storage={$driver}", $extraStorages),
+            ...array_map(fn (string $driver): string => "--storage={$driver}", array_values($storages)),
             ...($this->option('no-elasticsearch') ? ['--no-elasticsearch'] : []),
             ...(preg_match('/^[A-Za-z0-9_.-]+$/', $environment) === 1 ? ["--env={$environment}"] : []),
             '--after-fetch='.($checklist ? 'checklist' : 'options'),
@@ -870,8 +1095,8 @@ class InstallCommand extends Command
                 $switches[$feature['env']] = in_array($key, $features, true) ? 'true' : 'false';
             }
 
-            if (isset(self::CHOSEN_STORAGE[$key], $drivers[$key])) {
-                $switches[self::CHOSEN_STORAGE[$key]['env']] = $drivers[$key];
+            if (isset(self::DRIVER_SETTINGS[$key], $drivers[$key])) {
+                $switches[self::DRIVER_SETTINGS[$key]['env']] = $drivers[$key];
             }
         }
 
@@ -939,7 +1164,7 @@ class InstallCommand extends Command
             }
         }
 
-        foreach (self::CHOSEN_STORAGE as $storage) {
+        foreach (self::DRIVER_SETTINGS as $storage) {
             if (isset($switches[$storage['env']])) {
                 config([$storage['config'] => $switches[$storage['env']]]);
             }
@@ -955,8 +1180,8 @@ class InstallCommand extends Command
     {
         return array_map(
             fn (string $driver): string => "{$this->storageLabel($driver, $installers)} is installed but not used in "
-                .'this environment: where it is wanted, set HTTP_LOGS_DRIVER or ACTIVITY_LOGS_DRIVER to '
-                ."{$driver} and run php artisan elastic-audit:install.",
+                .'this environment: where it is wanted, set HTTP_LOGS_DRIVER, ACTIVITY_LOGS_DRIVER or '
+                ."ELASTIC_AUDIT_METRICS_DRIVER to {$driver} and run php artisan elastic-audit:install.",
             $drivers,
         );
     }

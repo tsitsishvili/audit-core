@@ -48,11 +48,15 @@ interface MetricsStore
     /**
      * Per-function statistics for the window, compared with the window before it.
      *
+     * A trend point's `at` is the start of its bucket, an ISO 8601 instant whose exact format is the store's. Its
+     * `p75_ms` is null when the store computes no percentile per bucket, and may be null when the bucket has no calls:
+     * one store returns null there, another 0.0.
+     *
      * @param  array<string, string>  $filters
      * @param  self::SORT_*  $sort
      * @return list<array{
      *     key: string, count: int, avg_ms: float, p75_ms: float, p95_ms: float, max_ms: float,
-     *     total_ms: float, self_ms: float, trend: list<array{at: string, p75_ms: float, count: int}>,
+     *     total_ms: float, self_ms: float, trend: list<array{at: string, p75_ms: ?float, count: int}>,
      *     exact: bool, baseline_count: int, baseline_avg_ms: ?float, delta_ms: ?float,
      *     delta_pct: ?float, status: string
      * }>

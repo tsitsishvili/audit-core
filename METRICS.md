@@ -13,39 +13,92 @@ It suppresses its own queue delivery and storage writes so the telemetry describ
 
 Capture, configuration, the Performance dashboard and the trace page are core features of `tsitsishvili/audit-core`.
 They need a metrics store: a driver package that registers a `MetricsStore` (and a `ProfileStore` for profiles) for the
-configured driver. Today the only such package is `tsitsishvili/elastic-audit`, which stores in Elasticsearch; its
-[README](https://github.com/tsitsishvili/elastic-audit#performance-monitoring-storage) covers the indexes, rollover and
-lifecycle. Which store is used is chosen by `elastic_audit_metrics.driver` (`ELASTIC_AUDIT_METRICS_DRIVER`, default
-`elasticsearch`). It is independent of the HTTP and activity log drivers. Do not confuse it with
-`ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP profiler extension.
+configured driver. See [Where performance data is stored](#where-performance-data-is-stored).
 
 With metrics enabled but no store registered for the driver, performance monitoring is inert: nothing is captured, the
 Performance pages are not registered (trace search and the trace page stay, rendering HTTP and activity rows with a
-notice), `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` print a
-message and exit 0, and `elastic-audit:health` reports an error. An application with only the database driver
-([`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme)) or the file driver
-([`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme)) installed has no metrics, profiles or
-Performance pages, and its logs carry a trace ID only when an incoming `traceparent` header or the log context supplies
-one.
+notice), `elastic-audit:metrics:prune` and `elastic-audit:profiles:prune` print a message and exit 0, and
+`elastic-audit:health` reports an error. Without performance monitoring, a log carries a trace ID only when an incoming
+`traceparent` header or the log context supplies one.
+
+## Where performance data is stored
+
+| Driver | Package | What it suits |
+| --- | --- | --- |
+| `elasticsearch` | [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#performance-monitoring-storage) | High volume. |
+| `database` | [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme) 1.4.0 or later | Production use, with pruning scheduled. |
+| `file` | [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme) 1.3.0 or later | Small applications and development. |
+
+Performance data is far larger than log data: every query, cache call, Redis command and outgoing request of a sampled
+transaction is one record.
+
+- **Database:** the metrics table grows fast. Control it with sampling rates, `min_duration_ms` and retention, and
+  [schedule the prune commands](#operations-and-testing). Nothing else deletes expired records.
+- **Log files:** a Performance page reads all the records in its time window, so it slows down as traffic grows.
+  Schedule the prune commands here too.
+
+The transaction list has no time window until From and To are set, as when it is opened from the navigation or with
+Browse transactions. Then Elasticsearch pages through the result, the database counts every retained transaction, and
+the file driver reads every retained day.
+
+PHP profiles go to the same storage as the rest of the performance data. The setting is `elastic_audit_metrics.driver`
+(`ELASTIC_AUDIT_METRICS_DRIVER`). Do not confuse it with `ELASTIC_AUDIT_PROFILES_DRIVER`, which picks the PHP profiler
+extension.
+
+### The default
+
+The setting is optional. Without it, performance data goes where the logs go. The driver is worked out in this order:
+
+1. The storage of the activity logs, else of the HTTP logs, if it can hold performance data. A log's storage counts only
+   when its driver is installed.
+2. Else `elasticsearch`, if `tsitsishvili/elastic-audit` is installed.
+3. Else the logs' storage, although it cannot hold performance data yet. Performance monitoring stays off, and
+   `elastic-audit:health` says to update that package.
+4. Else `elasticsearch`.
+
+So with `HTTP_LOGS_DRIVER=database` or `ACTIVITY_LOGS_DRIVER=database`, and no `elastic-audit` installed, performance
+data goes to the database. With `elastic-audit` installed, an unset log driver reads as `elasticsearch` and counts in
+step 1, so `HTTP_LOGS_DRIVER=database` alone keeps performance data in Elasticsearch. Step 1 counts the activity logs'
+driver even when activity logs are switched off (`ACTIVITY_LOGS_ENABLED=false`): the order looks at the configured
+driver and the installed storage, not at the switch. Set `ELASTIC_AUDIT_METRICS_DRIVER` to choose for yourself, for example to keep logs and performance data in
+different storages.
+
+A published `config/elastic_audit_metrics.php` keeps `elasticsearch` only if it contains this line (the spacing may
+differ), as files published by `audit-core` 1.1 to 1.4 do:
+
+```php
+'driver' => env('ELASTIC_AUDIT_METRICS_DRIVER', 'elasticsearch'),
+```
+
+A file without a `driver` key, such as one published by `elastic-audit` up to 6.x, follows the logs.
+
+When more than one installed storage can hold performance data and none is set, `elastic-audit:health` says which one is
+in use. Changing the driver starts an empty store: the old data stays where it was.
 
 ## Enable and provision
 
 Install Excimer in web and worker runtimes for production profiling. Profiling is optional; transaction/span collection
-continues without it. Publish the configuration, provision the store and run a worker:
+continues without it. The [installer](README.md#installer) publishes the configuration, writes `.env` and sets up the
+storage:
 
 ```bash
-php artisan vendor:publish --tag=elastic-audit-metrics   # config/elastic_audit_metrics.php
+php artisan elastic-audit:install --metrics --profiles
 php artisan elastic-audit:health
 php artisan queue:work --queue=elastic-audit-metrics
 ```
 
-With the Elasticsearch store, also create the indexes first (`elastic-audit:lifecycle-policy`,
+`--metrics-driver=elasticsearch`, `database` or `file` names the storage, and the installer fetches its package when it
+is missing. To publish only the configuration, run `php artisan vendor:publish --tag=elastic-audit-metrics`.
+
+With the Elasticsearch store set up by hand, create the indexes first (`elastic-audit:lifecycle-policy`,
 `elastic-audit:metrics:create-index`, `elastic-audit:profiles:create-index`); see the
-[elastic-audit README](https://github.com/tsitsishvili/elastic-audit#performance-monitoring-storage).
+[elastic-audit README](https://github.com/tsitsishvili/elastic-audit#performance-monitoring-storage). For the database
+and the log files, see the driver's README.
 
 ```dotenv
 ELASTIC_AUDIT_METRICS_ENABLED=true
-ELASTIC_AUDIT_METRICS_DRIVER=elasticsearch
+# Optional. Without it, performance data goes where the logs go.
+ELASTIC_AUDIT_METRICS_DRIVER=database
 ELASTIC_AUDIT_METRICS_QUEUE=elastic-audit-metrics
 ELASTIC_AUDIT_METRICS_RETENTION_DAYS=30
 
@@ -56,7 +109,7 @@ ELASTIC_AUDIT_PROFILES_QUEUE=elastic-audit-metrics
 ELASTIC_AUDIT_PROFILES_RETENTION_DAYS=7
 ```
 
-The store decides where documents go and how they are kept; the Elasticsearch store uses the connection in
+The store decides where records go and how they are kept; the Elasticsearch store uses the connection in
 `config/log_elasticsearch.php`.
 
 ## Transaction and span model
@@ -283,6 +336,26 @@ For this check the `Dashboard::auth(...)` callback is evaluated against each das
 dashboard is opened directly. Per-dashboard restrictions are best placed in each dashboard's `dashboard.middleware`
 rather than in path checks inside the shared callback.
 
+### Differences between storages
+
+The pages, filters, sorts and columns are the same on every storage. Three figures differ:
+
+| Figure | Elasticsearch | Database | Log files |
+| --- | --- | --- | --- |
+| Percentiles over the whole window (p50, p95, p99; p75 and p95 per function) | estimated | exact | exact |
+| p95 per bucket in the overview chart | yes | not computed | yes |
+| p75 per bucket in a function's trend | yes | not computed | yes |
+
+An exact percentile is the nearest-rank value: the value at rank `ceil(p x n / 100)` in ascending order.
+
+Where there is no percentile per bucket, the overview chart shows throughput and failures without the p95 line, and a
+function's sparkline and trend chart show calls per bucket, labelled as calls.
+
+The transaction list stops paging at 10,000 rows on every storage. The database and file drivers' other differences from
+Elasticsearch apply to performance data too; see
+[Differences from Elasticsearch](AUDIT_LOGS.md#differences-from-elasticsearch) for the database and
+[Differences from the other drivers](AUDIT_LOGS.md#differences-from-the-other-drivers) for log files.
+
 ### Trace explorer
 
 A trace page (`/logger/metrics/traces/{traceId}`) is one timeline of everything the trace touched: spans and queue jobs
@@ -308,6 +381,28 @@ php artisan elastic-audit:metrics:prune
 php artisan elastic-audit:profiles:prune
 php artisan elastic-audit:health
 ```
+
+The prune commands work on every storage. On the database and file drivers, schedule them daily:
+
+```php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('elastic-audit:metrics:prune')->daily();
+Schedule::command('elastic-audit:profiles:prune')->daily();
+```
+
+With metrics enabled, `elastic-audit:health` reports:
+
+- that the driver has no metrics store. When an installed storage can hold performance data, the error says to set
+  `ELASTIC_AUDIT_METRICS_DRIVER` to it. Otherwise it names the driver's own package: update it when it is installed,
+  install it when it is not. It lists all three packages only when the driver is none of them.
+- where performance data goes, when no driver is set (see [The default](#the-default)) and more than one installed
+  storage can hold the data. The line names the storage in use, why it is the one, and the others.
+- when the driver has a store, the queue, job options and retention of metrics and profiles. With the `elasticsearch`
+  driver, its own health check does this.
+- whether the capture, trace and profile settings are valid and a profiler extension is loaded.
+
+Each driver checks its own storage, such as the database tables or the log directories.
 
 The Elasticsearch store adds `elastic-audit:metrics:rollover` and `elastic-audit:profiles:rollover`.
 

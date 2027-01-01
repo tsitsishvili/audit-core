@@ -18,9 +18,14 @@
         $chartLabels = array_map(fn ($bucket) => $bucket->start, $timeBuckets);
         $chartVolume = array_map(fn ($bucket) => $bucket->count, $timeBuckets);
         $chartFailed = array_map(fn ($bucket) => $bucket->failures, $timeBuckets);
+        // A bucket without calls has no percentile and is drawn as 0.
         $chartP95 = array_map(fn ($bucket) => round((float) $bucket->p95Ms, 2), $timeBuckets);
 
         $hasChart = $total > 0 && $timeBuckets !== [];
+        // Not every store has a percentile per bucket: a chart without any leaves latency out. With nothing
+        // to chart there is no telling, so the title stays as it is.
+        $hasLatency = ! $hasChart || array_filter($timeBuckets, fn ($bucket) => $bucket->p95Ms !== null) !== [];
+        $chartTitle = $hasLatency ? 'Throughput and p95 latency' : 'Throughput';
         $perLabel = ($interval ?? '1h') === '1d' ? 'day' : 'hour';
         $rangeLabel = $range === 'custom' ? 'Custom range' : ($ranges[$range]['label'] ?? 'Last 24 hours');
         $rangeSub = $range === 'custom' ? 'custom range' : ($ranges[$range]['sub'] ?? 'last 24h');
@@ -86,7 +91,7 @@
         <div class="flex items-start justify-between gap-2">
             <div>
                 <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Throughput and p95 latency
+                    {{ $chartTitle }}
                     @if ($hasChart)
                         <span class="ml-1 text-xs font-normal {{ $failureCount > 0 ? 'text-red-500' : 'text-emerald-500' }}">{{ number_format($failureCount) }} failed</span>
                     @endif
@@ -94,7 +99,7 @@
                 <p class="text-xs text-slate-400 dark:text-slate-500">Transactions by outcome · per {{ $perLabel }}</p>
             </div>
             @if ($hasChart)
-                <button type="button" data-export="metricsThroughputChart" data-export-name="Throughput and p95 latency"
+                <button type="button" data-export="metricsThroughputChart" data-export-name="{{ $chartTitle }}"
                         class="ea-focus shrink-0 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-slate-50 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-200">
                     PNG
                 </button>
@@ -258,7 +263,9 @@
                         datasets: [
                             { label: 'transactions', data: @json($chartVolume), backgroundColor: '#6366f1', yAxisID: 'count' },
                             { label: 'failures', data: @json($chartFailed), backgroundColor: '#ef4444', yAxisID: 'count' },
+                            @if ($hasLatency)
                             { label: 'p95 ms', data: @json($chartP95), borderColor: '#f59e0b', type: 'line', tension: 0.25, pointRadius: 0, yAxisID: 'latency' },
+                            @endif
                         ],
                     },
                     options: {
@@ -278,7 +285,9 @@
                         },
                         scales: {
                             count: { beginAtZero: true, position: 'left', grid: { color: gridColor }, ticks: { precision: 0, color: '#94a3b8' } },
+                            @if ($hasLatency)
                             latency: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#94a3b8', callback: value => value + ' ms' } },
+                            @endif
                             x: { grid: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0, autoSkip: true, color: '#94a3b8' } },
                         },
                     },

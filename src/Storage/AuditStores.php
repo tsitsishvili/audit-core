@@ -41,9 +41,11 @@ final class AuditStores
 
     public function driver(string $subsystem): string
     {
-        $key = $subsystem === self::PROFILES ? self::METRICS : $subsystem;
+        if ($subsystem === self::METRICS || $subsystem === self::PROFILES) {
+            return $this->configured(self::METRICS) ?? $this->metricsDefault();
+        }
 
-        return (string) ($this->container->make('config')->get("{$key}.driver") ?: 'elasticsearch');
+        return $this->configured($subsystem) ?? 'elasticsearch';
     }
 
     public function has(string $subsystem, string $driver): bool
@@ -81,6 +83,37 @@ final class AuditStores
     {
         /** @var ProfileStore */
         return $this->resolve(self::PROFILES);
+    }
+
+    private function configured(string $subsystem): ?string
+    {
+        return ((string) $this->container->make('config')->get("{$subsystem}.driver")) ?: null;
+    }
+
+    /**
+     * Performance data goes where the logs already go, so nobody is asked to install a second storage. A log
+     * driver counts only when its store is registered: an unused log still reads as `elasticsearch`.
+     */
+    private function metricsDefault(): string
+    {
+        $logDrivers = [];
+
+        foreach ([self::ACTIVITY, self::HTTP] as $log) {
+            $driver = $this->driver($log);
+
+            if ($this->has($log, $driver)) {
+                $logDrivers[] = $driver;
+            }
+        }
+
+        foreach ([...$logDrivers, 'elasticsearch'] as $driver) {
+            if ($this->has(self::METRICS, $driver)) {
+                return $driver;
+            }
+        }
+
+        // Nothing can store it yet: name the logs' storage, so that is the one asked for.
+        return $logDrivers[0] ?? 'elasticsearch';
     }
 
     private function resolve(string $subsystem): HttpLogStore|ActivityLogStore|MetricsStore|ProfileStore

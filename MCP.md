@@ -10,9 +10,8 @@ most this week?" and get answers from the activity log, the HTTP log and the met
 
 The server is optional and off by default. It never writes to your log store and has no tool that changes data. The
 tools work with every storage driver: they read HTTP and activity logs through the driver each subsystem uses, from
-Elasticsearch, a database or log files. Metrics traces need the Elasticsearch driver
-([`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#readme)) with
-[performance monitoring](METRICS.md) on.
+Elasticsearch, a database or log files. Metrics traces need [performance monitoring](METRICS.md) on, with a
+[storage that holds its data](METRICS.md#where-performance-data-is-stored).
 
 > **Read this before you enable it.** Whatever a tool returns is sent to the AI vendor behind the assistant the person
 > is using. See [Data leaves your application](#data-leaves-your-application).
@@ -77,8 +76,8 @@ ElasticAuditMcp::auth(function (Request $request, string $source): bool {
 How access is decided:
 
 - A source is available only if its subsystem is capturing (`activity_logs.enabled`, `http_logs.enabled`,
-  `elastic_audit_metrics.enabled`) **and** the callback allows it. Without the Elasticsearch driver there is no
-  `metrics` source.
+  `elastic_audit_metrics.enabled`) **and** the callback allows it. Without a metrics store the `metrics` source has
+  nothing to return.
 - Without a callback, only the `local` environment is allowed. Everywhere else the answer is no. There is no
   allow-by-default.
 - Access is per source, not per record. A person allowed to read `activity` reads every activity entry: of every
@@ -313,8 +312,8 @@ Argument: `id` (required), a 32-character trace ID, a `traceparent` header value
 resolved to its trace first. Only the sources the person may read are queried; the rest are listed under `hidden`.
 If one source fails, the others are still returned and the failure is listed under `failed`.
 
-The timed spans come from performance monitoring, so the answer includes them only when the Elasticsearch driver is
-installed, metrics are enabled and the person may read `metrics`. Otherwise it returns the HTTP and activity rows alone,
+The timed spans come from performance monitoring, so the answer includes them only when metrics are enabled, a
+[metrics store](METRICS.md#where-performance-data-is-stored) is registered and the person may read `metrics`. Otherwise it returns the HTTP and activity rows alone,
 from whichever driver stores them.
 
 ### `list_filter_values`

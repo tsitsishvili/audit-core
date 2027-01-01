@@ -16,9 +16,6 @@ use InvalidArgumentException;
  */
 final class StorageCatalog
 {
-    /** The package that provides the metrics store, required when the metrics store is missing. */
-    public const METRICS_PACKAGE = 'tsitsishvili/elastic-audit';
-
     public const MCP_PACKAGE = 'laravel/mcp:^1.3';
 
     /** @var array<string, array{label: string, package: string}> */

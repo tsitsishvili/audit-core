@@ -77,7 +77,7 @@ class CoreProviderTest extends TestCase
 
     public function test_core_alone_merges_the_metrics_config_and_binds_the_recorder(): void
     {
-        $this->assertSame('elasticsearch', config('elastic_audit_metrics.driver'));
+        $this->assertNull(config('elastic_audit_metrics.driver'));
         $this->assertFalse(config('elastic_audit_metrics.enabled'));
         $this->assertSame('auto', config('elastic_audit_metrics.profiles.driver'));
         $this->assertTrue($this->app->bound(MetricsRecorder::class));

@@ -16,6 +16,7 @@ use Tsitsishvili\ElasticAudit\Contracts\Storage\MetricsStore;
 use Tsitsishvili\ElasticAudit\Contracts\Storage\ProfileStore;
 use Tsitsishvili\ElasticAudit\Dashboard\DashboardAccess;
 use Tsitsishvili\ElasticAudit\Dashboard\TraceTimeline;
+use Tsitsishvili\ElasticAudit\Storage\AuditStores;
 use Tsitsishvili\ElasticAudit\Storage\MetricsOverview;
 use Tsitsishvili\ElasticAudit\Support\Apm;
 
@@ -220,7 +221,8 @@ final class MetricsDashboardController
         abort_if($profile === null && $error === null, 404);
 
         return view('elastic-audit::metrics.profile', compact('profile', 'error') + [
-            'timezone' => $this->timezone(),
+            'timezone'      => $this->timezone(),
+            'metricsDriver' => $this->metricsDriver(),
         ]);
     }
 
@@ -281,11 +283,20 @@ final class MetricsDashboardController
         return $filters;
     }
 
-    /** @param array<string, string> $context */
-    private function queryError(Throwable $exception, array $context = [], string $message = self::ELASTICSEARCH_ERROR): string
+    private function metricsDriver(): string
+    {
+        return app(AuditStores::class)->driver(AuditStores::METRICS);
+    }
+
+    /**
+     * Without a message the failure is the performance storage's, which is named only when it is Elasticsearch.
+     *
+     * @param  array<string, string>  $context
+     */
+    private function queryError(Throwable $exception, array $context = [], ?string $message = null): string
     {
         Log::error('Elastic Audit metrics dashboard query failed', $context + ['error' => $exception->getMessage()]);
 
-        return $message;
+        return $message ?? ($this->metricsDriver() === 'elasticsearch' ? self::ELASTICSEARCH_ERROR : self::STORE_ERROR);
     }
 }

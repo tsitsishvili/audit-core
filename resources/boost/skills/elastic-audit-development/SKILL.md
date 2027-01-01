@@ -29,8 +29,8 @@ surrounding request behavior or exposing sensitive data.
    php artisan elastic-audit:install --http --http-driver=file --no-interaction
    ```
 
-   Name features with `--all` or flags such as `--http`, and storage with `--http-driver=` / `--activity-driver=`; a
-   missing package is added with `composer require`. `--all` adds no package of its own, so it fetches neither
+   Name features with `--all` or flags such as `--http`, and storage with `--http-driver=` / `--activity-driver=` /
+   `--metrics-driver=`; a missing package is added with `composer require`. `--all` adds no package of its own, so it fetches neither
    `laravel/mcp` nor a metrics package. Activity logs are on by default, so give them a storage too
    (`--activity --activity-driver=file`) or set `ACTIVITY_LOGS_ENABLED=false`.
 
@@ -174,11 +174,14 @@ when the domain needs a more specific origin.
 
 ## Configure operations
 
-Choose a storage driver per subsystem. Elasticsearch suits high volume and is the only metrics store so far, so metrics,
-profiles and the spans on the trace page need the Elasticsearch package (`tsitsishvili/elastic-audit`); the metrics
-store is chosen by `ELASTIC_AUDIT_METRICS_DRIVER` (default `elasticsearch`), not the profiler
-`ELASTIC_AUDIT_PROFILES_DRIVER`. With no store, performance monitoring is off, health reports an error when metrics are
-enabled, and the trace page shows HTTP and activity rows only. The database driver (`tsitsishvili/audit-database`)
+Choose a storage driver per subsystem. Elasticsearch suits high volume. Metrics, profiles and the spans on the trace
+page need a metrics store: `tsitsishvili/elastic-audit`, `tsitsishvili/audit-database` 1.4.0 or later, or
+`tsitsishvili/audit-file` 1.3.0 or later. `ELASTIC_AUDIT_METRICS_DRIVER` chooses it, not the profiler
+`ELASTIC_AUDIT_PROFILES_DRIVER`. Unset, performance data goes to the activity logs' storage, else the HTTP logs', among
+the installed storage drivers (an unset log driver counts as `elasticsearch`), so do not add a second storage package
+for it; see [The default](https://github.com/tsitsishvili/audit-core/blob/main/METRICS.md#the-default) for the full order. Do not change it where performance data is already stored unless asked: records are not moved. With no store,
+performance monitoring is off, health reports an error when metrics are enabled, and the trace page shows HTTP and
+activity rows only. The database driver (`tsitsishvili/audit-database`)
 suits applications without an Elasticsearch cluster and with moderate volume; point `AUDIT_DB_CONNECTION` at a
 dedicated connection so audit writes never share the application's transactions or load. The file driver
 (`tsitsishvili/audit-file`) suits only a small application on one server: each server reads and writes its own daily
@@ -210,6 +213,11 @@ For the file driver there is nothing to create: the first write makes the direct
 commands daily, keep the directory on a local disk and out of the public directory, and run the health command as the
 user the queue workers run as, because they write the files.
 
+For performance monitoring on the database or file driver, run `php artisan elastic-audit:install --metrics`, which
+publishes the config, writes `.env` and sets up the storage. On the database driver, then run `php artisan migrate` if
+the installer did not: a non-interactive run only lists it under "What's left". Schedule `elastic-audit:metrics:prune`
+and `elastic-audit:profiles:prune` daily.
+
 The plain health command validates enabled subsystems against their configured driver: Elasticsearch aliases and
 mappings, the database connection, tables and columns, or the log directories and their permissions. Add `--json` for
 deployment automation. Use `--all` only when aliases, tables or directories for disabled subsystems have also been
@@ -217,8 +225,8 @@ provisioned and should be checked. Keep a worker running for
 `HTTP_LOGS_QUEUE`, `ACTIVITY_LOGS_QUEUE`, `ELASTIC_AUDIT_METRICS_QUEUE`, and `ELASTIC_AUDIT_PROFILES_QUEUE` when the
 respective subsystems are enabled; capture dispatches jobs rather than writing synchronously. Performance monitoring
 uses explicit transaction/span documents for HTTP, queries, queue publish/run, commands, scheduled tasks, outbound
-HTTP, Redis, cache, mail, and notifications. Profiles prefer Excimer, optionally use modern XHProf, and live in a
-separate index. Preserve W3C HTTP/queue propagation and execution-local trace state.
+HTTP, Redis, cache, mail, and notifications. Profiles prefer Excimer, optionally use modern XHProf, and are stored apart
+from metrics. Preserve W3C HTTP/queue propagation and execution-local trace state.
 Prefer automatic function timing: `capture.functions.automatic` turns the application's own profiler frames into
 `app.function.profiled` spans with real `Class::method` names, so no wrapping is needed; its coverage is
 `profiles.sample_rate` and sampling drivers report estimates.

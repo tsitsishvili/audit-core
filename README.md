@@ -10,9 +10,12 @@ store anything itself. Records go to a storage driver, a package installed next 
 
 | Driver | Package | Stores logs in | Setup guide |
 |---|---|---|---|
-| `elasticsearch` | [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#readme) | Elasticsearch 8 or 9. Also the metrics and profile store behind [performance monitoring](METRICS.md) | [Create Elasticsearch Index](AUDIT_LOGS.md#create-elasticsearch-index) |
+| `elasticsearch` | [`tsitsishvili/elastic-audit`](https://github.com/tsitsishvili/elastic-audit#readme) | Elasticsearch 8 or 9 | [Create Elasticsearch Index](AUDIT_LOGS.md#create-elasticsearch-index) |
 | `database` | [`tsitsishvili/audit-database`](https://github.com/tsitsishvili/audit-database#readme) | MySQL, MariaDB, PostgreSQL or SQLite | [Database Storage](AUDIT_LOGS.md#database-storage) |
 | `file` | [`tsitsishvili/audit-file`](https://github.com/tsitsishvili/audit-file#readme) | Daily JSON Lines files on one server | [File Storage](AUDIT_LOGS.md#file-storage) |
+
+Each driver can also store the data of [performance monitoring](METRICS.md#where-performance-data-is-stored):
+`audit-database` from 1.4.0 and `audit-file` from 1.3.0.
 
 The guides are listed under [Documentation](#documentation).
 
@@ -61,6 +64,8 @@ php artisan vendor:publish --tag=elastic-audit-config     # config/elastic_audit
 | `ACTIVITY_LOGS_QUEUE` | `activity_logs.queue` | `default` |
 | `ACTIVITY_LOGS_RETENTION_DAYS` | `activity_logs.retention_days` | `360` |
 | `ACTIVITY_LOGS_DASHBOARD_ENABLED` | `activity_logs.dashboard.enabled` | `true` |
+| `ELASTIC_AUDIT_METRICS_ENABLED` | `elastic_audit_metrics.enabled` | `false` |
+| `ELASTIC_AUDIT_METRICS_DRIVER` | `elastic_audit_metrics.driver` | [where the logs go](METRICS.md#the-default) |
 | `ELASTIC_AUDIT_DASHBOARD_PREFIX` | `*.dashboard.prefix` | `logger` |
 | `ELASTIC_AUDIT_SOURCE_APP` | `elastic_audit.source_app` | none |
 | `ELASTIC_AUDIT_MCP_ENABLED` | `elastic_audit_mcp.enabled` | `false` |
@@ -96,11 +101,25 @@ different storage in different environments. Unticking an installed storage does
 storage is installed or ticked, it then asks where HTTP logs and where activity logs should be stored. A log subsystem
 that uses a store registered by the application itself is left alone, unless its driver option moves it.
 
+Performance can go to any storage, and PHP profiles follow it. The storage is `--metrics-driver=` when given. Otherwise
+the choices are the installed storages that can hold performance data, plus any storage fetched in this run. With one
+choice it is used. With more, an interactive run asks "Where should performance data be stored?", and a non-interactive
+run takes the default: `ELASTIC_AUDIT_METRICS_DRIVER` when it is set, else the storage of the activity logs, then of the
+HTTP logs (for each, the storage chosen for it in this run, else the one it uses now), else the
+[driver in use](METRICS.md#the-default).
+
+An installed storage that is too old to hold performance data is not offered. It is used, and updated, only when nothing
+else can hold the data or when `--metrics-driver` names it. With no storage at all, an interactive run asks which storage
+to install. A non-interactive run fetches the one `ELASTIC_AUDIT_METRICS_DRIVER` names, else the database or file driver
+a log is configured for, else `tsitsishvili/elastic-audit`. A metrics store registered by the application itself is left
+alone, unless `--metrics-driver` moves the data.
+
 These options answer without asking:
 
 | Option | What it does |
 |---|---|
 | `--http-driver=`, `--activity-driver=` | `elasticsearch`, `database` or `file` for a log set up in this run, fetched if missing |
+| `--metrics-driver=` | `elasticsearch`, `database` or `file` for performance data and PHP profiles, fetched if missing |
 | `--storage=` | Installs a storage without making it the default for any log; repeat it for more than one |
 | `--composer=` | Absolute path to the Composer binary to use instead of `composer` from the `PATH` |
 
@@ -108,7 +127,8 @@ A storage given with `--storage=` is never made a log's default. A log uses it o
 `--activity-driver=` names it, or when you pick it when asked, and you are asked only when more than one storage is
 available. The exception is the driver a log is already configured for, which is used once it is installed. That is
 `elasticsearch` unless the application set another, so `--http --storage=elasticsearch` on a new application does put
-HTTP logs on Elasticsearch.
+HTTP logs on Elasticsearch. Performance takes such a storage by default only when it is installed and in use already,
+when a log uses it, or when there is no other.
 A log feature left without a storage is listed under "What's left".
 
 A non-interactive run without a driver option keeps the driver the application already uses, when it is installed. It
@@ -123,14 +143,16 @@ php artisan elastic-audit:install --http --activity --http-driver=file --activit
 | Needed for | `composer require` |
 |---|---|
 | A storage picked, given with `--storage=`, or named for a chosen log | `tsitsishvili/elastic-audit`, `audit-database` or `audit-file` |
-| Performance or PHP profiles without a metrics store | `tsitsishvili/elastic-audit` |
+| Performance or PHP profiles, when the chosen storage is missing or too old to hold them | that storage's package |
 | MCP server without a usable `laravel/mcp` | `laravel/mcp:^1.3` |
 
-`--all` adds no package of its own. It sets up Performance and PHP profiles only with a metrics store, and switches the
-MCP server on even without a usable `laravel/mcp`, which is then listed under "What's left". A driver option still
-fetches its storage, and when that brings the Elasticsearch driver, `--all` sets up Performance and PHP profiles too.
-`--all` leaves out Performance and PHP profiles when `--storage=` names the storage that holds them; add `--metrics` to
-set up Performance anyway, or `--profiles` for both.
+`--all` adds no package of its own. It sets up Performance and PHP profiles only when an installed storage can hold
+them or `--metrics-driver` names one. It switches the MCP server on even without a usable `laravel/mcp`, which is then
+listed under "What's left". A driver option still fetches its storage, and when that brings a storage that can hold
+performance data, `--all` sets up Performance and PHP profiles too. A storage named with `--storage=` does not count: add
+`--metrics` to set up Performance anyway, or `--profiles` for both.
+
+If a fetched package still cannot hold performance data, the run fails and names the package to update.
 
 Composer is run as `composer require`, without `--with-all-dependencies`. If it fails, the installer publishes and
 writes nothing, and prints the command to run by hand. If it succeeds, the setup finishes in a second PHP process,
@@ -138,8 +160,9 @@ which sees the new packages. Without a terminal (CI, Windows, `--no-interaction`
 
 ### What it sets up
 
-It publishes the config files and enum stubs and writes `.env` and `.env.example`, including `HTTP_LOGS_DRIVER` and
-`ACTIVITY_LOGS_DRIVER`. Then each driver in use sets up its storage:
+It publishes the config files and enum stubs and writes `.env` and `.env.example`, including `HTTP_LOGS_DRIVER`,
+`ACTIVITY_LOGS_DRIVER` and `ELASTIC_AUDIT_METRICS_DRIVER`. The last one keeps performance data in place when the logs'
+storage changes later. Then each driver in use sets up its storage:
 
 - **Elasticsearch:** unless you pass `--no-elasticsearch`, it creates the lifecycle policy and the missing indexes. It
   never rolls an existing index over.

@@ -17,7 +17,7 @@ class InstallCommandWhatsLeftTest extends TestCase
 {
     use InstallSandbox;
 
-    private const UNUSED = 'Database is installed but not used in this environment: where it is wanted, set HTTP_LOGS_DRIVER or ACTIVITY_LOGS_DRIVER to database and run php artisan elastic-audit:install.';
+    private const UNUSED = 'Database is installed but not used in this environment: where it is wanted, set HTTP_LOGS_DRIVER, ACTIVITY_LOGS_DRIVER or ELASTIC_AUDIT_METRICS_DRIVER to database and run php artisan elastic-audit:install.';
 
     public function test_an_extra_storage_is_listed_and_not_set_up(): void
     {

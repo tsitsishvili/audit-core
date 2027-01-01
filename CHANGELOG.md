@@ -52,8 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   files are enough to move its data.
 
   After the update, `elastic-audit:health` shows where performance data goes. On the database it fails until the new
-  tables exist. On files the first write creates the directory, and health fails only when the directory cannot be
-  created or written to, or is more open than configured.
+  tables exist. On files the first write creates the directory, and the directory check fails only when the directory
+  cannot be created or written to, or is more open than configured.
 - Applications with logs in Elasticsearch have nothing to do. To add performance monitoring to a database or file
   application, update core and the driver, then run `php artisan elastic-audit:install --metrics`. On the database, run
   `php artisan migrate` if the installer did not.

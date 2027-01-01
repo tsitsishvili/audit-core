@@ -396,8 +396,8 @@ With metrics enabled, `elastic-audit:health` reports:
 - that the driver has no metrics store. When an installed storage can hold performance data, the error says to set
   `ELASTIC_AUDIT_METRICS_DRIVER` to it. Otherwise it names the driver's own package: update it when it is installed,
   install it when it is not. It lists all three packages only when the driver is none of them.
-- where performance data goes, when `ELASTIC_AUDIT_METRICS_DRIVER` is not set and more than one installed storage can
-  hold it. The line names the storage in use, why it is the one, and the others.
+- where performance data goes, when no driver is set (see [The default](#the-default)) and more than one installed
+  storage can hold the data. The line names the storage in use, why it is the one, and the others.
 - when the driver has a store, the queue, job options and retention of metrics and profiles. With the `elasticsearch`
   driver, its own health check does this.
 - whether the capture, trace and profile settings are valid and a profiler extension is loaded.

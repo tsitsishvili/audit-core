@@ -104,8 +104,9 @@ that uses a store registered by the application itself is left alone, unless its
 Performance can go to any storage, and PHP profiles follow it. The storage is `--metrics-driver=` when given. Otherwise
 the choices are the installed storages that can hold performance data, plus any storage fetched in this run. With one
 choice it is used. With more, an interactive run asks "Where should performance data be stored?", and a non-interactive
-run takes the default: `ELASTIC_AUDIT_METRICS_DRIVER` when it is set, else the storage chosen for the logs in this run
-(activity logs, then HTTP logs), else the [driver in use](METRICS.md#the-default).
+run takes the default: `ELASTIC_AUDIT_METRICS_DRIVER` when it is set, else the storage of the activity logs, then of the
+HTTP logs (for each, the storage chosen for it in this run, else the one it uses now), else the
+[driver in use](METRICS.md#the-default).
 
 An installed storage that is too old to hold performance data is not offered. It is used, and updated, only when nothing
 else can hold the data or when `--metrics-driver` names it. With no storage at all, an interactive run asks which storage
